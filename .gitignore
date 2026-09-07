@@ -1,0 +1,26 @@
+# Secrets
+.env
+
+# Virtual environments
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Jupyter
+.ipynb_checkpoints/
+
+# VS Code
+.vscode/
+
+# Personal / generated data
+data/raw/
+data/processed/
+
+# OS files
+.DS_Store
+Thumbs.db

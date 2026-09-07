@@ -1,0 +1,4 @@
+CineMatch Advancements : 
+Day 1 : 
+-User Data Exploration and Understanding:
+I exported my data from letterboxd to work with it as an example. I tried to understand it then I started to adjust it to become more understandable and flexible for me to work with, in doing so I investigated all the tables (ratings, watched, watchlist, profile, diary, comments) every missing value to prevent any future problem

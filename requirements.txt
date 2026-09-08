@@ -30,6 +30,7 @@ requests==2.34.2
 six==1.17.0
 stack-data==0.6.3
 tornado==6.5.8
+tqdm==4.70.0
 traitlets==5.16.1
 typing_extensions==4.16.0
 tzdata==2026.3

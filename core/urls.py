@@ -1,3 +1,11 @@
 from django.urls import path
 
-urlpatterns = []
+from . import views
+
+
+app_name = "core"
+
+
+urlpatterns = [
+    path("", views.home, name="home"),
+]

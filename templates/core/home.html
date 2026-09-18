@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}CineMatchd · Choose a recommendation{% endblock %}
+{% block body_class %}choice-page{% endblock %}
+
+{% block content %}
+<div class="page-shell choice-shell">
+    <header class="choice-intro">
+        <span class="reel-symbol" aria-hidden="true"><i></i><i></i><i></i></span>
+        <p class="eyebrow">Your taste profile is ready</p>
+        <h1>What would you like to discover?</h1>
+        <p>Choose one way to begin.</p>
+    </header>
+
+    <div class="choice-grid">
+        <article class="choice-card">
+            <span class="choice-card__number" aria-hidden="true">01</span>
+            <div><p class="eyebrow">Personal picks</p><h2>Top 10 Recommendations</h2><p>Show me the 10 movies CineMatchd thinks best match my taste.</p></div>
+            <a class="button button--primary" href="{% url 'recommendations:top_ten' %}">Get My Top 10 <span aria-hidden="true">→</span></a>
+        </article>
+        <article class="choice-card">
+            <span class="choice-card__number" aria-hidden="true">02</span>
+            <div><p class="eyebrow">Start with a film</p><h2>More Like This</h2><p>Choose a movie and find similar movies adapted to your taste.</p></div>
+            <a class="button button--quiet" href="{% url 'recommendations:more_like_this' %}">Find Similar Movies <span aria-hidden="true">→</span></a>
+        </article>
+    </div>
+</div>
+{% endblock %}

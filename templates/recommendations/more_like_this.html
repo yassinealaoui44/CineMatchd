@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}More Like This · CineMatchd{% endblock %}
+{% block body_class %}results-page{% endblock %}
+
+{% block content %}
+<div class="page-shell results-shell">
+    <header class="results-header">
+        <a class="back-link" href="{% url 'core:home' %}"><span aria-hidden="true">←</span> Back</a>
+        <p class="eyebrow">Start with one movie</p>
+        <h1>More Like This</h1>
+        <p>Choose a film already known to CineMatchd. Results combine the film's character with your taste.</p>
+    </header>
+
+    <form class="movie-search" method="get" role="search" data-movie-autocomplete data-search-url="{% url 'recommendations:movie_autocomplete' %}" data-placeholder-url="{% static 'images/movie-placeholder.svg' %}">
+        <label for="seed-search">Search for a movie</label>
+        <div class="movie-search__controls">
+            <div class="autocomplete">
+                <input id="seed-search" type="search" name="q" value="{% if seed_movie %}{{ seed_movie.title }}{% if seed_movie.year %} ({{ seed_movie.year }}){% endif %}{% else %}{{ query }}{% endif %}" placeholder="Try The Lord of the Rings" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="movie-suggestions" required autofocus data-autocomplete-input>
+                <input type="hidden" name="seed" value="{% if seed_movie %}{{ seed_movie.pk }}{% endif %}" data-autocomplete-selection>
+                <div class="autocomplete__menu" id="movie-suggestions" role="listbox" hidden data-autocomplete-results></div>
+            </div>
+            <button class="button button--primary" type="submit" data-autocomplete-submit>More Like This</button>
+        </div>
+        <p class="movie-search__status" aria-live="polite" data-autocomplete-status>Type at least 2 characters, then choose the exact movie and year.</p>
+        <noscript><p class="movie-search__status">Search first, then choose the exact movie from the results below.</p></noscript>
+    </form>
+
+    {% if query and not seed_movie %}
+        <section class="search-results" aria-labelledby="search-results-title">
+            <h2 id="search-results-title">Choose a movie</h2>
+            {% if search_results %}
+                <ul>{% for movie in search_results %}<li><a href="?seed={{ movie.pk }}"><span><b>{{ movie.title }}{% if movie.year %} ({{ movie.year }}){% endif %}</b>{% if movie.genres %}<small>{{ movie.genres|join:" · " }}</small>{% endif %}</span><em>Select <span aria-hidden="true">→</span></em></a></li>{% endfor %}</ul>
+            {% else %}
+                <div class="empty-state empty-state--small"><h2>No matching movie found.</h2><p>Try another title or check the spelling.</p></div>
+            {% endif %}
+        </section>
+    {% endif %}
+
+    {% if seed_movie %}
+        <section class="seed-heading"><span>More like</span><h2>{{ seed_movie.title }}{% if seed_movie.year %} <small>({{ seed_movie.year }})</small>{% endif %}</h2><a href="{% url 'recommendations:more_like_this' %}">Choose another movie</a></section>
+        {% if recommendation_error %}
+            <section class="empty-state" role="status"><h2>We need a little more signal.</h2><p>{{ recommendation_error }}</p><a class="button button--primary" href="{% url 'imports:index' %}">Update Letterboxd Data</a></section>
+        {% else %}
+            {% include "components/recommendation_list.html" with score_label="match" %}
+        {% endif %}
+    {% endif %}
+</div>
+{% endblock %}

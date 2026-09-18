@@ -1,5 +1,7 @@
 from django.db import models
 
+from .presentation import movie_poster_url
+
 
 class Movie(models.Model):
     tmdb_id = models.PositiveIntegerField(
@@ -130,3 +132,10 @@ class Movie(models.Model):
             return f"{self.title} ({self.year})"
 
         return self.title
+
+    def get_poster_url(self, *, size="w342"):
+        return movie_poster_url(self.poster_path, size=size)
+
+    @property
+    def poster_url(self):
+        return self.get_poster_url()

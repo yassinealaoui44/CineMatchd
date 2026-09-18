@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Profile · CineMatchd{% endblock %}
+{% block body_class %}profile-page{% endblock %}
+
+{% block content %}
+<div class="page-shell profile-shell">
+    <header class="simple-header"><p class="eyebrow">Your account</p><h1>Profile</h1></header>
+
+    <section class="profile-card">
+        <span class="profile-avatar" aria-hidden="true">{{ user.username|first|upper }}</span>
+        <dl>
+            <div><dt>Username</dt><dd>{{ user.username }}</dd></div>
+            <div><dt>Email</dt><dd>{{ user.email|default:"No email added" }}</dd></div>
+            <div><dt>Letterboxd import</dt><dd>{% if v1_ready %}<span class="status status--ready">Ready</span>{% else %}<span class="status">Not completed</span>{% endif %}</dd></div>
+            {% if latest_import %}<div><dt>Last attempt</dt><dd>{{ latest_import.created_at|date:"M j, Y" }} · {{ latest_import.get_status_display }}</dd></div>{% endif %}
+        </dl>
+        <div class="profile-actions">
+            <a class="button button--primary" href="{% url 'imports:index' %}">{% if v1_ready %}Update Letterboxd Data{% else %}Import Letterboxd Data{% endif %}</a>
+            <form action="{% url 'accounts:logout' %}" method="post">{% csrf_token %}<button class="button button--quiet" type="submit">Logout</button></form>
+        </div>
+    </section>
+</div>
+{% endblock %}

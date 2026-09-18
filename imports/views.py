@@ -1,3 +1,42 @@
-from django.shortcuts import render
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.shortcuts import redirect, render
 
-# Create your views here.
+from .access import user_has_completed_import
+from .forms import LetterboxdImportForm
+from .models import ImportJob
+from .services import ImportProcessingError, run_letterboxd_import
+
+
+@login_required
+def index(request):
+    form = LetterboxdImportForm(request.POST or None, request.FILES or None)
+    import_error = ""
+
+    if request.method == "POST" and form.is_valid():
+        try:
+            result = run_letterboxd_import(
+                request.user,
+                form.uploads_by_filename(),
+            )
+        except ImportProcessingError as error:
+            import_error = str(error)
+        else:
+            messages.success(
+                request,
+                f"Import complete — {result.job.total_processed} movies processed.",
+            )
+            return redirect("core:home")
+
+    latest_job = ImportJob.objects.filter(user=request.user).first()
+
+    return render(
+        request,
+        "imports/import.html",
+        {
+            "form": form,
+            "import_error": import_error,
+            "is_reimport": user_has_completed_import(request.user),
+            "latest_job": latest_job,
+        },
+    )

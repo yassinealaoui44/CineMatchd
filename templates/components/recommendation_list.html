@@ -1,0 +1,23 @@
+{% load static %}
+<ol class="recommendation-list">
+    {% for movie in recommendations %}
+        <li>
+            <span class="recommendation-rank" aria-label="Rank {{ movie.rank }}">{{ movie.rank|stringformat:"02d" }}</span>
+            <div class="recommendation-poster">
+                {% if movie.poster_url %}
+                    <img src="{{ movie.poster_url }}" alt="{{ movie.title }} poster" loading="lazy" width="92" height="138" data-poster-image>
+                    <img class="poster-placeholder-image" src="{% static 'images/movie-placeholder.svg' %}" alt="Poster unavailable for {{ movie.title }}" width="92" height="138" hidden data-poster-fallback>
+                {% else %}
+                    <img class="poster-placeholder-image" src="{% static 'images/movie-placeholder.svg' %}" alt="Poster unavailable for {{ movie.title }}" width="92" height="138">
+                {% endif %}
+                <span class="sr-only">Poster unavailable fallback</span>
+            </div>
+            <div class="recommendation-copy">
+                <h2>{{ movie.title }}</h2>
+                <p>{% if movie.year %}{{ movie.year }}{% endif %}{% if movie.genres %}<span>·</span>{{ movie.genres|join:" · " }}{% endif %}</p>
+                {% if movie.directors %}<small>Directed by {{ movie.directors|join:", " }}</small>{% endif %}
+            </div>
+            {% if movie.display_match_score != None %}<div class="recommendation-score" title="Relative CineMatchd recommendation match."><span>{{ movie.display_match_score }}%</span><small>{{ score_label|default:"match" }}</small></div>{% endif %}
+        </li>
+    {% endfor %}
+</ol>

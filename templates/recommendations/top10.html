@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Your Top 10 · CineMatchd{% endblock %}
+{% block body_class %}results-page{% endblock %}
+
+{% block content %}
+<div class="page-shell results-shell">
+    <header class="results-header">
+        <a class="back-link" href="{% url 'core:home' %}"><span aria-hidden="true">←</span> Back</a>
+        <p class="eyebrow">Chosen from your taste profile</p>
+        <h1>Top 10 for You</h1>
+        <p>Ranked by CineMatchd's content-based recommendation score.</p>
+    </header>
+
+    {% if recommendation_error %}
+        <section class="empty-state" role="status"><h2>We need a little more signal.</h2><p>{{ recommendation_error }}</p><a class="button button--primary" href="{% url 'imports:index' %}">Update Letterboxd Data</a></section>
+    {% else %}
+        {% include "components/recommendation_list.html" with score_label="taste match" %}
+        <div class="results-actions"><a class="button button--quiet" href="{% url 'core:home' %}">Back to choices</a><a class="button button--primary" href="{% url 'recommendations:more_like_this' %}">Try More Like This <span aria-hidden="true">→</span></a></div>
+    {% endif %}
+</div>
+{% endblock %}

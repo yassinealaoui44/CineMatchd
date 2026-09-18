@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title">
+  <title id="title">CineMatchd film reel mark</title>
+  <circle cx="48" cy="48" r="43" fill="#0d0c0a" stroke="#ffc261" stroke-width="2"/>
+  <circle cx="48" cy="48" r="9" fill="#f4772f"/>
+  <g fill="none" stroke="#f5efe6" stroke-width="3">
+    <circle cx="48" cy="24" r="8"/><circle cx="72" cy="48" r="8"/>
+    <circle cx="48" cy="72" r="8"/><circle cx="24" cy="48" r="8"/>
+  </g>
+</svg>

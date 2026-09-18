@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Sign in · CineMatchd{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+
+{% block content %}
+<div class="auth-shell">
+    <section class="auth-card panel" aria-labelledby="login-title">
+        <div class="auth-card__mark" aria-hidden="true"><span></span><i></i><b></b></div>
+        <p class="eyebrow">Welcome back</p><h1 id="login-title">Login to CineMatchd</h1><p class="auth-card__intro">Better movies for your kind of story.</p>
+        <form method="post" class="auth-form">
+            {% csrf_token %}
+            {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
+            <div class="form-field"><label for="{{ form.username.id_for_label }}">Username</label>{{ form.username }}{% for error in form.username.errors %}<small class="field-error">{{ error }}</small>{% endfor %}</div>
+            <div class="form-field"><label for="{{ form.password.id_for_label }}">Password</label>{{ form.password }}{% for error in form.password.errors %}<small class="field-error">{{ error }}</small>{% endfor %}</div>
+            {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+            <button class="button button--primary button--full" type="submit">Login <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="auth-card__switch">New to CineMatchd? <a href="{% url 'accounts:register' %}">Signup</a></p>
+    </section>
+</div>
+{% endblock %}

@@ -1,3 +1,1 @@
-from django.shortcuts import render
-
-# Create your views here.
+"""UserMovie state is managed by the Letterboxd import flow in V1."""

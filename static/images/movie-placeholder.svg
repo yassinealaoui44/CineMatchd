@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" role="img" aria-labelledby="title description">
+  <title id="title">CineMatchd poster placeholder</title>
+  <desc id="description">Poster unavailable</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#15120d"/>
+      <stop offset="1" stop-color="#050403"/>
+    </linearGradient>
+  </defs>
+  <rect width="200" height="300" fill="url(#background)"/>
+  <rect x="1" y="1" width="198" height="298" rx="8" fill="none" stroke="#ffc261" stroke-opacity=".28" stroke-width="2"/>
+  <g transform="translate(100 125)">
+    <circle r="35" fill="#0d0c0a" stroke="#ffc261" stroke-width="2"/>
+    <circle r="7" fill="#f4772f"/>
+    <g fill="none" stroke="#f5efe6" stroke-width="2.5">
+      <circle cy="-19" r="6"/>
+      <circle cx="19" r="6"/>
+      <circle cy="19" r="6"/>
+      <circle cx="-19" r="6"/>
+    </g>
+  </g>
+  <text x="100" y="187" fill="#f5efe6" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="middle">CineMatchd</text>
+  <text x="100" y="210" fill="#a79f94" font-family="Arial, Helvetica, sans-serif" font-size="10" letter-spacing="1.2" text-anchor="middle">POSTER UNAVAILABLE</text>
+</svg>

@@ -1,3 +1,11 @@
-from django.shortcuts import render
+from django.contrib.auth.decorators import login_required
+from django.shortcuts import redirect, render
 
-# Create your views here.
+from imports.access import user_has_completed_import
+
+
+@login_required
+def home(request):
+    if not user_has_completed_import(request.user):
+        return redirect("imports:index")
+    return render(request, "core/home.html")

@@ -1,3 +1,1 @@
-from django.shortcuts import render
-
-# Create your views here.
+"""Movie data belongs to the shared catalog; V1 exposes no browsing views."""

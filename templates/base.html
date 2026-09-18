@@ -1,0 +1,58 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#080705">
+    <meta name="description" content="Personal movie recommendations shaped around your taste.">
+    <title>{% block title %}CineMatchd{% endblock %}</title>
+    <link rel="icon" href="{% static 'images/cinematchd-mark.svg' %}" type="image/svg+xml">
+    <link rel="stylesheet" href="{% static 'css/cinematchd.css' %}">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <header class="site-header">
+        <div class="site-header__inner">
+            <a class="brand" href="{% url 'core:home' %}" aria-label="CineMatchd home">
+                <img class="brand__mark" src="{% static 'images/cinematchd-mark.svg' %}" alt="" width="38" height="38">
+                <span class="brand__copy"><span class="brand__word">Cine<span>Matchd</span><i>.</i></span><span class="brand__tagline">Better movies for your kind of story.</span></span>
+            </a>
+            <nav class="minimal-nav" aria-label="Account navigation">
+                {% if user.is_authenticated %}
+                    {% if v1_ready %}<a href="{% url 'core:home' %}">Home</a>{% endif %}
+                    <a href="{% url 'accounts:profile' %}">Profile</a>
+                    <form action="{% url 'accounts:logout' %}" method="post">{% csrf_token %}<button type="submit">Logout</button></form>
+                {% else %}
+                    <a href="{% url 'accounts:login' %}">Login</a>
+                    <a class="nav-signup" href="{% url 'accounts:register' %}">Create account</a>
+                {% endif %}
+            </nav>
+        </div>
+    </header>
+
+    {% if messages %}<div class="message-stack" aria-live="polite">{% for message in messages %}<div class="message message--{{ message.tags|default:'info' }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+
+    <main id="main-content">{% block content %}{% endblock %}</main>
+
+    <footer class="site-footer">
+        <div class="page-shell attribution-grid" aria-label="Data source attributions">
+            <section class="attribution-block">
+                <a href="https://www.themoviedb.org/" aria-label="The Movie Database"><img class="attribution-logo attribution-logo--tmdb" src="{% static 'images/tmdb-logo.svg' %}" alt="TMDB" width="114" height="49"></a>
+                <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+            </section>
+            <section class="attribution-block">
+                <a href="https://letterboxd.com/" aria-label="Letterboxd"><img class="attribution-logo attribution-logo--letterboxd" src="{% static 'images/letterboxd-logo.svg' %}" alt="Letterboxd" width="150" height="33"></a>
+                <p>This product uses Letterboxd data but is not endorsed or certified by Letterboxd.</p>
+            </section>
+            <section class="attribution-block attribution-block--developer">
+                <p class="attribution-label">Developer</p>
+                <a class="developer-link" href="https://boxd.it/bKB4B" target="_blank" rel="noopener noreferrer">Letterboxd profile <span aria-hidden="true">↗</span></a>
+            </section>
+        </div>
+        <div class="page-shell footer-meta"><span>CineMatchd V1</span></div>
+    </footer>
+    <script src="{% static 'js/cinematchd.js' %}" defer></script>
+</body>
+</html>

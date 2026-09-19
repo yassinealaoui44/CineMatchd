@@ -25,7 +25,8 @@ class TMDBClient:
         timeout=30,
         retries=3,
     ):
-        load_dotenv()
+        if os.getenv("CINEMATCHD_LOAD_DOTENV", "True").lower() not in {"false", "0", "no", "off"}:
+            load_dotenv()
 
         self.token = (
             token
@@ -75,12 +76,16 @@ class TMDBClient:
             request_params["api_key"] = self.api_key
 
         for attempt in range(self.retries):
-            response = requests.get(
-                url,
-                headers=self.headers,
-                params=request_params,
-                timeout=self.timeout,
-            )
+            try:
+                response = requests.get(
+                    url,
+                    headers=self.headers,
+                    params=request_params,
+                    timeout=self.timeout,
+                )
+            except requests.RequestException as error:
+                # Request exceptions can contain the API key in the URL.
+                raise RuntimeError(f"TMDB request failed ({type(error).__name__}).") from None
 
             if response.status_code == 200:
                 return response.json()
@@ -102,8 +107,7 @@ class TMDBClient:
 
             raise RuntimeError(
                 f"TMDB error "
-                f"{response.status_code}: "
-                f"{response.text[:300]}"
+                f"{response.status_code}."
             )
 
         raise RuntimeError(

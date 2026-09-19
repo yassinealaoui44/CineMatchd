@@ -251,6 +251,9 @@ def get_current_snapshot_id(
         .strip()
     )
 
+    if snapshot_id:
+        from src.artifacts.storage import validate_snapshot_id
+        validate_snapshot_id(snapshot_id)
     return snapshot_id or None
 
 
@@ -310,6 +313,12 @@ def load_current_catalog_snapshot(
         contextual_matrix=contextual_matrix,
         feature_names=feature_names,
     )
+
+    manifest = json.loads((snapshot_directory / "manifest.json").read_text(encoding="utf-8"))
+    if (manifest.get("snapshot_id") != snapshot_id or
+            manifest.get("movie_count") != len(movies) or
+            manifest.get("feature_count") != metadata_matrix.shape[1]):
+        raise ValueError("Snapshot manifest does not match catalog dimensions or ID.")
 
     return CatalogSnapshot(
         movies=movies,

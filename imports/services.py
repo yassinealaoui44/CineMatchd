@@ -75,11 +75,19 @@ def _process_transient_import(directory):
     from src.catalog.tmdb import TMDBClient
     from src.importers.letterboxd import import_letterboxd_user
     from src.services.import_service import process_letterboxd_import
+    from src.artifacts.loader import load_recommender_artifacts
+    from movies.catalog import catalog_lock, validate_database_catalog, append_missing_movies
 
-    return process_letterboxd_import(
-        importer=lambda catalog: import_letterboxd_user(directory, catalog),
-        tmdb_client=TMDBClient(),
-    )
+    with catalog_lock():
+        validate_database_catalog(load_recommender_artifacts())
+        result = process_letterboxd_import(
+            importer=lambda catalog: import_letterboxd_user(directory, catalog),
+            tmdb_client=TMDBClient(),
+        )
+        # R2 CURRENT is complete before any new Movie rows become visible.
+        # Commit this shared catalog independently of per-user import persistence.
+        append_missing_movies(load_recommender_artifacts())
+        return result
 
 
 def _minimal_movie_defaults(catalog_row):
@@ -216,9 +224,9 @@ def run_letterboxd_import(user, uploads):
             unresolved_count=unresolved_count,
         )
     except Exception as error:
-        logger.exception("Letterboxd import failed for user %s", user.pk)
+        logger.error("Letterboxd import failed (%s)", type(error).__name__)
         job.status = ImportJob.Status.FAILED
-        job.error_message = str(error)[:2000]
+        job.error_message = f"Import processing failed ({type(error).__name__}). Check server configuration and catalog alignment."
         job.completed_at = timezone.now()
         job.save(
             update_fields=[

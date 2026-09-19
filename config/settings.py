@@ -13,24 +13,64 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 from pathlib import Path
 import os
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
+from .environment import database_config, env_bool, env_list
 
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-load_dotenv(BASE_DIR / ".env")
+if env_bool("CINEMATCHD_LOAD_DOTENV", True):
+    load_dotenv(BASE_DIR / ".env")
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-0bm64kkqr^s-rc)()ph(o+a*4q(rh$$va!*s^9b9b^u=&n_wc0'
+DEBUG = env_bool("DEBUG", False)
+SECRET_KEY = os.getenv("SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    if DEBUG:
+        SECRET_KEY = "django-insecure-local-development-only"
+    else:
+        raise ImproperlyConfigured("SECRET_KEY is required when DEBUG=False.")
+if not DEBUG and (len(SECRET_KEY) < 50 or SECRET_KEY.startswith("django-insecure-")):
+    raise ImproperlyConfigured("SECRET_KEY must be a strong random key of at least 50 characters.")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]" if DEBUG else "")
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
+if not DEBUG and not ALLOWED_HOSTS:
+    raise ImproperlyConfigured("ALLOWED_HOSTS is required when DEBUG=False.")
 
-ALLOWED_HOSTS = []
+ARTIFACT_STORAGE_BACKEND = os.getenv("ARTIFACT_STORAGE_BACKEND", "local").strip().lower()
+if ARTIFACT_STORAGE_BACKEND not in {"local", "r2"}:
+    raise ImproperlyConfigured("ARTIFACT_STORAGE_BACKEND must be local or r2.")
+if ARTIFACT_STORAGE_BACKEND == "r2":
+    for name in ("R2_ENDPOINT_URL", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME"):
+        if not os.getenv(name, "").strip():
+            raise ImproperlyConfigured(f"{name} is required for R2 artifact storage.")
+    if not os.environ["R2_ENDPOINT_URL"].startswith("https://"):
+        raise ImproperlyConfigured("R2_ENDPOINT_URL must use HTTPS.")
+    if not DEBUG:
+        if not os.getenv("DATABASE_URL", "").strip():
+            raise ImproperlyConfigured("DATABASE_URL is required for production R2 deployments.")
+        if not CSRF_TRUSTED_ORIGINS:
+            raise ImproperlyConfigured("CSRF_TRUSTED_ORIGINS is required for production R2 deployments.")
+        if not any(os.getenv(name, "").strip() for name in ("TMDB_API_READ_TOKEN", "TMDB_TOKEN", "TMDB_API_KEY")):
+            raise ImproperlyConfigured("TMDB_API_READ_TOKEN (or TMDB_API_KEY) is required in production.")
+
+# Trust this header only behind Render's HTTPS reverse proxy.
+if env_bool("TRUST_PROXY_HEADERS", False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", not DEBUG)
+SECURE_REDIRECT_EXEMPT = [r"^health/$"]
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
 
 
 # Application definition
@@ -52,6 +92,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -84,16 +125,11 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("DB_NAME"),
-        "USER": os.getenv("DB_USER"),
-        "PASSWORD": os.getenv("DB_PASSWORD"),
-        "HOST": os.getenv("DB_HOST", "127.0.0.1"),
-        "PORT": os.getenv("DB_PORT", "5432"),
-    }
-}
+DATABASES = {"default": database_config()}
+if ARTIFACT_STORAGE_BACKEND == "r2" and not DEBUG:
+    database_options = DATABASES["default"].setdefault("OPTIONS", {})
+    if database_options.setdefault("sslmode", "require") not in {"require", "verify-ca", "verify-full"}:
+        raise ImproperlyConfigured("Production DATABASE_URL must require PostgreSQL SSL.")
 
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
@@ -129,7 +165,15 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": (
+        "django.contrib.staticfiles.storage.StaticFilesStorage" if DEBUG else
+        "whitenoise.storage.CompressedManifestStaticFilesStorage"
+    )},
+}
 STATICFILES_DIRS = [
     BASE_DIR / "static",
 ]
@@ -138,11 +182,25 @@ LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "core:home"
 LOGOUT_REDIRECT_URL = "accounts:login"
 
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"safe": {"()": "config.logging.SafeFormatter"}},
+    "handlers": {"console": {
+        "class": "logging.StreamHandler", "formatter": "safe",
+    }},
+    "root": {"handlers": ["console"], "level": "INFO"},
+    "loggers": {"django": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+}
+
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
 MAILERS = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        # V1 has no email delivery flow. Keep Django's production SMTP default;
+        # configure SMTP before introducing password reset/email notifications.
+        'BACKEND': ('django.core.mail.backends.console.EmailBackend' if DEBUG else
+                    'django.core.mail.backends.smtp.EmailBackend'),
     },
 }

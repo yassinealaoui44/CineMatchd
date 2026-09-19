@@ -124,6 +124,26 @@ def build_artifacts(tmp_path):
     }
 
 
+def test_local_loader_reuses_objects_until_current_changes(tmp_path):
+    data = build_artifacts(tmp_path)
+    root = tmp_path / "snapshots"
+    kwargs = dict(
+        movies_path=data["movies_path"], metadata_matrix_path=data["metadata_path"],
+        contextual_matrix_path=data["contextual_path"], feature_names_path=data["feature_names_path"],
+        vectorizer_path=data["vectorizer_path"], snapshot_root=root,
+    )
+    before = load_recommender_artifacts(**kwargs)
+    assert load_recommender_artifacts(**kwargs) is before
+    snapshot_id = save_catalog_snapshot(
+        before.movies, before.metadata_matrix, before.contextual_matrix,
+        before.feature_names, snapshot_root=root,
+    )
+    after = load_recommender_artifacts(**kwargs)
+    assert after is not before
+    assert after.snapshot_id == snapshot_id
+    assert load_recommender_artifacts(**kwargs) is after
+
+
 def test_loader_uses_legacy_without_snapshot(
     tmp_path,
 ):

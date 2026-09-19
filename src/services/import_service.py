@@ -137,7 +137,7 @@ def resolve_unmatched_movies(
     tmdb_client,
     snapshot_root=DEFAULT_SNAPSHOT_ROOT,
 ):
-    """
+    r"""
     Resolve imported movies that were not found
     in the current CineMatchd catalog.
 
@@ -173,21 +173,10 @@ def resolve_unmatched_movies(
         .reset_index(drop=True)
     )
 
-    working_movies = (
-        artifacts.movies.copy()
-    )
-
-    working_metadata = (
-        artifacts.metadata_matrix
-        .copy()
-        .tocsr()
-    )
-
-    working_contextual = (
-        artifacts.contextual_matrix
-        .copy()
-        .tocsr()
-    )
+    # append_movie_to_catalog returns new objects; no eager full-set copies.
+    working_movies = artifacts.movies
+    working_metadata = artifacts.metadata_matrix
+    working_contextual = artifacts.contextual_matrix
 
     initial_catalog_size = len(
         working_movies
@@ -342,20 +331,25 @@ def resolve_unmatched_movies(
     #
     # We do not want one snapshot per movie.
     if expanded_rows:
+        from src.artifacts.storage import get_r2_store
+        from src.artifacts.loader import RecommenderArtifacts
 
-        snapshot_id = (
-            save_catalog_snapshot(
-                movies=working_movies,
-                metadata_matrix=
-                    working_metadata,
-                contextual_matrix=
-                    working_contextual,
-                feature_names=
-                    artifacts.feature_names,
-                snapshot_root=
-                    snapshot_root,
+        if artifacts.source == "r2":
+            snapshot_id = get_r2_store().publish(
+                RecommenderArtifacts(
+                    working_movies, working_metadata, working_contextual,
+                    artifacts.vectorizer, artifacts.feature_names, "r2",
+                ),
+                expected_snapshot_id=artifacts.snapshot_id,
             )
-        )
+        else:
+            snapshot_id = save_catalog_snapshot(
+                movies=working_movies,
+                metadata_matrix=working_metadata,
+                contextual_matrix=working_contextual,
+                feature_names=artifacts.feature_names,
+                snapshot_root=snapshot_root,
+            )
 
     return ImportServiceResult(
         user_history=user_history,

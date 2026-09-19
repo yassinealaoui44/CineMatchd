@@ -138,9 +138,9 @@ def load_letterboxd_interactions(
             interactions[
                 movie_key
             ]["watched"] = True
-        if not watched.empty:
+    if not watched.empty:
 
-         for _, row in watched.iterrows():
+        for _, row in watched.iterrows():
 
             movie_key = build_movie_key(
                 row["Name"],
@@ -163,9 +163,9 @@ def load_letterboxd_interactions(
             interactions[
                 movie_key
             ]["watched"] = True
-        if not watchlist.empty:
+    if not watchlist.empty:
 
-          for _, row in watchlist.iterrows():
+        for _, row in watchlist.iterrows():
 
             movie_key = build_movie_key(
                 row["Name"],
@@ -188,9 +188,9 @@ def load_letterboxd_interactions(
             interactions[
                 movie_key
             ]["in_watchlist"] = True
-        if not diary.empty:
+    if not diary.empty:
 
-         for _, row in diary.iterrows():
+        for _, row in diary.iterrows():
 
             movie_key = build_movie_key(
                 row["Name"],
@@ -214,7 +214,8 @@ def load_letterboxd_interactions(
                 movie_key
             ]["watched"] = True
     return pd.DataFrame(
-        interactions.values()
+        interactions.values(),
+        columns=["movie_key", "title", "year", "rating", "has_rating", "watched", "in_watchlist"],
     )
 def match_interactions_to_catalog(
     interactions,
@@ -250,6 +251,7 @@ def match_interactions_to_catalog(
                 "title",
                 "year",
                 "rating",
+                "has_rating",
                 "watched",
                 "in_watchlist"
             ]

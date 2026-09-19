@@ -1,7 +1,12 @@
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
+from django.http import JsonResponse
 
 from imports.access import user_has_completed_import
+
+
+def health(request):
+    return JsonResponse({"status": "ok"})
 
 
 @login_required

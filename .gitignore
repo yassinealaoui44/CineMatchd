@@ -1,5 +1,7 @@
 # Secrets
 .env
+.env.*
+!.env.example
 
 # Virtual environments
 .venv/
@@ -27,3 +29,19 @@ Thumbs.db
 AGENTS.md
 ARCHITECTURE.md
 docs/
+!docs/
+docs/*
+!docs/DEPLOYMENT.md
+
+# Deployment output, temporary downloads, private exports
+staticfiles/
+.pytest_cache/
+.test-tmp/
+.artifact-cache/
+*.sqlite3
+[Dd]ata/[Pp]rocessed/
+[Dd]ata/[Rr]aw/
+[Dd]ata/test_users/
+uploads/
+media/
+*.log

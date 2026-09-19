@@ -65,10 +65,13 @@ def build_user_history(user):
 def _user_movies_and_artifacts(user):
     from src.artifacts.loader import load_recommender_artifacts
     from src.artifacts.movies import build_user_movies, split_catalog_and_user_history
+    from movies.catalog import catalog_lock, validate_database_catalog
 
-    artifacts = load_recommender_artifacts()
-    movies_catalog, _ = split_catalog_and_user_history(artifacts.movies)
-    user_movies = build_user_movies(movies_catalog, build_user_history(user))
+    with catalog_lock():
+        artifacts = load_recommender_artifacts()
+        validate_database_catalog(artifacts)
+        movies_catalog, _ = split_catalog_and_user_history(artifacts.movies)
+        user_movies = build_user_movies(movies_catalog, build_user_history(user))
     return user_movies, artifacts
 
 

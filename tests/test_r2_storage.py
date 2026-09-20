@@ -163,7 +163,7 @@ def test_r2_expansion_survives_an_empty_runtime_cache(r2, small_artifacts, tmp_p
 
 @pytest.mark.django_db
 def test_signup_import_top10_more_like_search_and_restart(r2, small_artifacts, monkeypatch, client, tmp_path):
-    from django.core.files.uploadedfile import SimpleUploadedFile
+    from imports.tests import export_zip
     from django.core.management import call_command
     from django.urls import reverse
     from movies.models import Movie
@@ -179,13 +179,12 @@ def test_signup_import_top10_more_like_search_and_restart(r2, small_artifacts, m
         "genres": ["Drama"], "keywords": ["Family"], "directors": [], "cast": [],
         "poster_path": "/new.jpg",
     }
-    uploads = {
-        "letterboxd_files": [
-            SimpleUploadedFile("ratings.csv", b"Name,Year,Rating\nFilm 0,2000,5\n"),
-            SimpleUploadedFile("watched.csv", b"Name,Year\nFilm 0,2000\nFilm 1,2001\n"),
-            SimpleUploadedFile("watchlist.csv", b"Name,Year\nNew Film,2024\n"),
-        ],
-    }
+    uploads = {"letterboxd_zip": export_zip([
+        ("export/ratings.csv", b"Date,Name,Year,Letterboxd URI,Rating\n2026-01-01,Film 0,2000,https://letterboxd.com/film/film-0/,5\n"),
+        ("export/watched.csv", b"Date,Name,Year,Letterboxd URI\n2026-01-01,Film 0,2000,https://letterboxd.com/film/film-0/\n2026-01-02,Film 1,2001,https://letterboxd.com/film/film-1/\n"),
+        ("export/watchlist.csv", b"Date,Name,Year,Letterboxd URI\n2026-01-03,New Film,2024,https://letterboxd.com/film/new-film/\n"),
+        ("export/reviews.csv", b"Unrelated export data is ignored"),
+    ])}
     with patch("src.artifacts.storage.get_r2_store", return_value=r2), \
          patch("src.catalog.tmdb.TMDBClient", return_value=tmdb):
         call_command("bootstrap_production")

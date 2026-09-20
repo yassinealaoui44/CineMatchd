@@ -15,15 +15,11 @@
     <ol class="tutorial" aria-label="Letterboxd import tutorial">
         <li class="tutorial__step">
             <span class="step-number">01</span>
-            <div><h2>Export your Letterboxd data</h2><p>Download your personal data export from Letterboxd.</p></div>
-        </li>
-        <li class="tutorial__step">
-            <span class="step-number">02</span>
-            <div><h2>Extract the downloaded archive</h2><p>Unzip the Letterboxd export. In the extracted folder, locate exactly:</p><ul><li>ratings.csv</li><li>watched.csv</li><li>watchlist.csv</li></ul></div>
+            <div><h2>Export your Letterboxd data</h2><p>Open Letterboxd Settings, choose Import &amp; Export, and download your personal data export.</p></div>
         </li>
         <li class="tutorial__step tutorial__step--upload">
-            <span class="step-number">03</span>
-            <div class="tutorial__upload-copy"><h2>Import the three files</h2><p>Select ratings.csv, watched.csv, and watchlist.csv together in the file picker.</p></div>
+            <span class="step-number">02</span>
+            <div class="tutorial__upload-copy"><h2>Upload the downloaded ZIP</h2><p>Do not extract the archive. Upload the ZIP file directly and CineMatchd will handle the rest.</p></div>
 
             {% if import_error %}<div class="form-alert" role="alert">{{ import_error }}</div>{% endif %}
             {% if form.non_field_errors %}<div class="form-alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
@@ -32,29 +28,13 @@
                 {% csrf_token %}
                 <div class="drop-zone">
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v5h14v-5"></path></svg>
-                    <label for="letterboxd-files"><strong>Choose the three Letterboxd CSV files</strong></label>
-                    <span id="upload-help">Select all three at once. Choosing again replaces your selection.</span>
-                    <input class="letterboxd-file-input" id="letterboxd-files" name="letterboxd_files" type="file" accept=".csv,text/csv" multiple required aria-describedby="upload-help file-message{% if form.letterboxd_files.errors %} upload-errors{% endif %}"{% if form.letterboxd_files.errors %} aria-invalid="true"{% endif %}>
+                    <label for="letterboxd-zip"><strong>Choose your Letterboxd export</strong></label>
+                    <span id="upload-help">Upload the ZIP downloaded from Letterboxd. No extraction needed. Maximum 25 MiB.</span>
+                    <input class="letterboxd-file-input" id="letterboxd-zip" name="letterboxd_zip" type="file" accept=".zip,application/zip,application/x-zip-compressed" data-max-bytes="{{ zip_max_bytes }}" required aria-describedby="upload-help file-message{% if form.letterboxd_zip.errors %} upload-errors{% endif %}"{% if form.letterboxd_zip.errors %} aria-invalid="true"{% endif %}>
                 </div>
-                {% if form.letterboxd_files.errors %}<div class="form-alert" id="upload-errors" role="alert">{{ form.letterboxd_files.errors }}<p>Please select all three files again before retrying.</p></div>{% endif %}
+                {% if form.letterboxd_zip.errors %}<div class="form-alert" id="upload-errors" role="alert">{{ form.letterboxd_zip.errors }}<p>Please choose your export ZIP again before retrying.</p></div>{% endif %}
 
-                <fieldset class="required-files">
-                    <legend>Required files</legend>
-                    <div class="file-slot" data-file-slot="ratings.csv">
-                        <span class="file-slot__status" aria-hidden="true" data-slot-icon>○</span>
-                        <span><b>ratings.csv</b><small data-slot-status>Required</small></span>
-                    </div>
-                    <div class="file-slot" data-file-slot="watched.csv">
-                        <span class="file-slot__status" aria-hidden="true" data-slot-icon>○</span>
-                        <span><b>watched.csv</b><small data-slot-status>Required</small></span>
-                    </div>
-                    <div class="file-slot" data-file-slot="watchlist.csv">
-                        <span class="file-slot__status" aria-hidden="true" data-slot-icon>○</span>
-                        <span><b>watchlist.csv</b><small data-slot-status>Required</small></span>
-                    </div>
-                </fieldset>
-
-                <div class="file-validation-message" id="file-message" role="status" aria-live="polite" data-file-message>All three files are required.</div>
+                <div class="file-validation-message" id="file-message" role="status" aria-live="polite" data-file-message>Choose your Letterboxd export ZIP to continue.</div>
                 <button class="button button--primary button--full" type="submit" data-import-submit>Import My Letterboxd Data <span aria-hidden="true">→</span></button>
             </form>
 
@@ -62,7 +42,7 @@
                 <span class="spinner" aria-hidden="true"></span>
                 <p class="eyebrow">Please keep this page open</p>
                 <h2>Building your CineMatchd profile…</h2>
-                <ul><li>Reading your ratings</li><li>Matching your movies</li><li>Expanding missing movies when needed</li><li>Building your taste profile</li></ul>
+                <ul><li>Reading your Letterboxd export</li><li>Finding ratings, watched and watchlist data</li><li>Matching your movies</li><li>Expanding missing movies when needed</li><li>Building your taste profile</li></ul>
             </section>
         </li>
     </ol>

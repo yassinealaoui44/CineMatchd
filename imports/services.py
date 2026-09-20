@@ -182,19 +182,24 @@ def run_letterboxd_import(user, uploads):
         started_at=timezone.now(),
     )
 
+    stage = "write_temporary_csvs"
     try:
         with TemporaryDirectory(prefix="cinematchd-letterboxd-") as directory:
             _write_transient_uploads(directory, uploads)
+            stage = "process_catalog_import"
             result = _process_transient_import(directory)
 
+        stage = "summarize_import"
         expanded_count = len(result.expanded_movies)
         unresolved_count = len(result.unresolved_movies)
 
         with transaction.atomic():
+            stage = "persist_user_history"
             total_history = _persist_user_history(user, result.user_history)
             matched_count = max(total_history - expanded_count, 0)
             completed_at = timezone.now()
 
+            stage = "complete_import_job"
             job.status = ImportJob.Status.COMPLETED
             job.matched_count = matched_count
             job.expanded_count = expanded_count
@@ -213,6 +218,7 @@ def run_letterboxd_import(user, uploads):
                 ]
             )
 
+            stage = "complete_onboarding"
             profile, _ = Profile.objects.get_or_create(user=user)
             profile.onboarding_completed_at = completed_at
             profile.save(update_fields=["onboarding_completed_at", "updated_at"])
@@ -224,7 +230,10 @@ def run_letterboxd_import(user, uploads):
             unresolved_count=unresolved_count,
         )
     except Exception as error:
-        logger.error("Letterboxd import failed (%s)", type(error).__name__)
+        logger.exception(
+            "Letterboxd import failed user_id=%s job_id=%s stage=%s",
+            user.pk, job.pk, stage,
+        )
         job.status = ImportJob.Status.FAILED
         job.error_message = f"Import processing failed ({type(error).__name__}). Check server configuration and catalog alignment."
         job.completed_at = timezone.now()

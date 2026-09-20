@@ -15,52 +15,30 @@
     const importForm = document.querySelector("[data-letterboxd-form]");
 
     if (importForm) {
-        const requiredNames = ["ratings.csv", "watched.csv", "watchlist.csv"];
-        const bulkInput = importForm.querySelector("#letterboxd-files");
+        const zipInput = importForm.querySelector("#letterboxd-zip");
         const submitButton = importForm.querySelector("[data-import-submit]");
         const statusMessage = importForm.querySelector("[data-file-message]");
         const processingState = document.querySelector("[data-processing-state]");
 
         const renderState = () => {
-            const files = Array.from(bulkInput.files || []);
-            const counts = new Map();
-            const errors = [];
-
-            files.forEach((file) => {
-                const name = file.name.toLowerCase();
-                counts.set(name, (counts.get(name) || 0) + 1);
-                if (!requiredNames.includes(name)) {
-                    errors.push(`Unexpected file: ${file.name}. Choose only the three required CSV files.`);
-                }
-                if (file.size === 0) errors.push(`Empty file: ${file.name}. Choose a fresh Letterboxd export.`);
-            });
-
-            requiredNames.forEach((filename) => {
-                const count = counts.get(filename) || 0;
-                const slot = importForm.querySelector(`[data-file-slot="${filename}"]`);
-                const icon = slot.querySelector("[data-slot-icon]");
-                const status = slot.querySelector("[data-slot-status]");
-                const isCorrect = count === 1 && files.some(
-                    (file) => file.name.toLowerCase() === filename && file.size > 0
-                );
-
-                slot.classList.toggle("is-ready", isCorrect);
-                icon.textContent = isCorrect ? "✓" : "○";
-                status.textContent = isCorrect ? "Selected" : count > 1 ? "Duplicate" : count ? "Empty file" : "Required";
-                if (count === 0) errors.push(`${filename} is still required.`);
-                if (count > 1) errors.push(`Duplicate file: ${filename}. Choose exactly one of each required file.`);
-            });
-
-            const allReady = errors.length === 0;
-            bulkInput.setCustomValidity(errors.join(" "));
-            submitButton.disabled = !allReady;
-            statusMessage.classList.toggle("is-ready", allReady);
-            statusMessage.textContent = allReady
-                ? "All three files are ready to import."
-                : errors.join(" ");
+            const file = zipInput.files && zipInput.files[0];
+            let error = "";
+            if (!file) error = "Choose your Letterboxd export ZIP to continue.";
+            else if (!file.name.toLowerCase().endsWith(".zip")) error = "Choose the ZIP downloaded from Letterboxd. Do not extract it.";
+            else if (!file.size) error = "This ZIP is empty. Download your export again.";
+            else if (file.size > Number(zipInput.dataset.maxBytes)) error = "The ZIP is too large. Choose an export of 25 MiB or less.";
+            zipInput.setCustomValidity(error);
+            submitButton.disabled = Boolean(error);
+            statusMessage.classList.toggle("is-ready", !error);
+            statusMessage.textContent = error || `${file.name} — ✓ Ready to import`;
         };
 
-        bulkInput.addEventListener("change", renderState);
+        zipInput.addEventListener("change", () => {
+            const previousErrors = importForm.querySelector("#upload-errors");
+            if (previousErrors) previousErrors.hidden = true;
+            zipInput.removeAttribute("aria-invalid");
+            renderState();
+        });
         // Restore the form when the browser brings this page back from its cache.
         window.addEventListener("pageshow", () => {
             importForm.hidden = false;

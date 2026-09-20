@@ -208,18 +208,9 @@ h1, h2 { font-family: var(--sans); font-weight: 700; line-height: 1.12; }
 .drop-zone strong { color: var(--text); font-size: 1.1rem; }
 .drop-zone span { margin-top: 4px; font-size: .74rem; }
 .letterboxd-file-input { display: block; width: 100%; max-width: 380px; margin-top: 16px; color: var(--muted); font: inherit; font-size: .78rem; }
-.letterboxd-file-input::file-selector-button { margin-right: 12px; padding: 9px 12px; color: var(--gold); background: #0a0907; border: 1px solid var(--gold); border-radius: 4px; font: inherit; cursor: pointer; }
+.letterboxd-file-input::file-selector-button { margin-right: 12px; min-height: 44px; padding: 9px 12px; color: var(--gold); background: #0a0907; border: 1px solid var(--gold); border-radius: 4px; font: inherit; cursor: pointer; }
 .letterboxd-file-input:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
-.required-files { display: grid; gap: 8px; margin: 18px 0 0; padding: 0; border: 0; }
-.required-files legend { margin-bottom: 8px; color: var(--text-soft); font-size: .72rem; font-weight: 600; }
-.file-slot { position: relative; display: grid; min-height: 58px; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 12px; background: #0a0907; border: 1px solid rgba(245,239,230,.14); border-radius: 6px; }
-.file-slot.is-ready { border-color: rgba(155,210,161,.45); }
-.file-slot__status { color: var(--muted); font-size: 1.1rem; }
-.file-slot.is-ready .file-slot__status { color: var(--success); }
-.file-slot > span:nth-child(2) { display: flex; min-width: 0; flex-direction: column; }
-.file-slot b { font-family: ui-monospace, monospace; font-size: .76rem; font-weight: 500; }
-.file-slot small { color: var(--muted); font-size: .62rem; }
-.file-validation-message { margin: 12px 0; color: var(--muted); font-size: .7rem; }
+.file-validation-message { overflow-wrap: anywhere; margin: 12px 0; color: var(--muted); font-size: .7rem; }
 .file-validation-message.is-ready { color: var(--success); }
 .processing-state { min-height: 360px; align-items: center; justify-content: center; flex-direction: column; text-align: center; }
 .processing-state:not([hidden]) { display: flex; }
@@ -337,7 +328,6 @@ h1, h2 { font-family: var(--sans); font-weight: 700; line-height: 1.12; }
     .choice-intro h1, .onboarding-intro h1 { font-size: 2.85rem; }
     .choice-card { padding: 25px; }
     .auth-card { padding: 30px 21px; }
-    .file-slot { grid-template-columns: 24px minmax(0, 1fr) auto; }
     .movie-search__controls { grid-template-columns: 1fr; }
     .movie-search__controls .button { width: 100%; }
     .recommendation-list > li { grid-template-columns: 30px 64px minmax(0, 1fr); gap: 10px; padding-inline: 0; }

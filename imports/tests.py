@@ -1,4 +1,6 @@
+from io import BytesIO
 from types import SimpleNamespace
+from zipfile import ZIP_DEFLATED, ZipFile
 from unittest.mock import patch
 
 import pandas as pd
@@ -7,30 +9,36 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from django.urls import reverse
-from django.utils.datastructures import MultiValueDict
 
 from library.models import UserMovie
 from movies.models import Movie
 
-from .forms import LetterboxdImportForm, REQUIRED_FILENAMES
+from .forms import LetterboxdImportForm
+from .zip_upload import REQUIRED_FILENAMES
 from .models import ImportJob
 
 
 User = get_user_model()
 
 
-def csv_upload(name):
-    return SimpleUploadedFile(
-        name,
-        b"Name,Year,Rating\nArrival,2016,5\n",
-        content_type="text/csv",
-    )
+CSV_FILES = {
+    "ratings.csv": b"Date,Name,Year,Letterboxd URI,Rating\n2026-01-01,Arrival,2016,https://letterboxd.com/film/arrival/,5\n",
+    "watched.csv": b"Date,Name,Year,Letterboxd URI\n2026-01-01,Arrival,2016,https://letterboxd.com/film/arrival/\n",
+    "watchlist.csv": b"Date,Name,Year,Letterboxd URI\n",
+}
+
+
+def export_zip(members=None, *, name="letterboxd-export.zip", compression=ZIP_DEFLATED):
+    buffer = BytesIO()
+    members = CSV_FILES.items() if members is None else members
+    with ZipFile(buffer, "w", compression=compression) as archive:
+        for filename, payload in members:
+            archive.writestr(filename, payload)
+    return SimpleUploadedFile(name, buffer.getvalue(), content_type="application/zip")
 
 
 def valid_uploads():
-    return {
-        "letterboxd_files": [csv_upload(name) for name in REQUIRED_FILENAMES],
-    }
+    return {"letterboxd_zip": export_zip()}
 
 
 def import_result(rating=5.0):
@@ -63,71 +71,49 @@ class LetterboxdImportTests(TestCase):
             year=2016,
         )
 
-    def test_form_maps_case_insensitive_filenames_to_original_uploads(self):
-        uploads = [csv_upload(name.upper()) for name in reversed(REQUIRED_FILENAMES)]
-        form = LetterboxdImportForm(
-            data={},
-            files=MultiValueDict({"letterboxd_files": uploads}),
-        )
+    def test_form_adapts_nested_case_insensitive_members(self):
+        form = LetterboxdImportForm(data={}, files={"letterboxd_zip": export_zip(
+            [("export/" + name.upper(), payload) for name, payload in CSV_FILES.items()]
+        )})
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(set(form.uploads_by_filename()), set(REQUIRED_FILENAMES))
-        for upload in uploads:
-            self.assertIs(form.uploads_by_filename()[upload.name.lower()], upload)
+        for name, upload in form.uploads_by_filename().items():
+            self.assertEqual(upload.name, name)
+            self.assertEqual(upload.read(), CSV_FILES[name])
+        form.close_uploads()
 
     @patch("imports.views.run_letterboxd_import")
     def test_invalid_uploads_never_start_import_or_complete_onboarding(self, run_import):
         self.client.force_login(self.user)
-        cases = [
-            ([name for name in REQUIRED_FILENAMES if name != missing], [f"{missing} is still required."])
-            for missing in REQUIRED_FILENAMES
-        ] + [
-            ([], [f"{name} is still required." for name in REQUIRED_FILENAMES]),
-            (["reviews.csv", "watched.csv", "watchlist.csv"], ["Unexpected file: reviews.csv", "ratings.csv is still required."]),
-            ([*REQUIRED_FILENAMES, "diary.csv"], ["Unexpected file: diary.csv"]),
-            ([*REQUIRED_FILENAMES, "export.zip"], ["Unexpected file: export.zip"]),
-            ([*REQUIRED_FILENAMES, "RATINGS.CSV"], ["Duplicate file: ratings.csv"]),
-        ]
-        for filenames, errors in cases:
-            with self.subTest(filenames=filenames):
-                response = self.client.post(reverse("imports:index"), {
-                    "letterboxd_files": [csv_upload(name) for name in filenames],
-                })
-                self.assertEqual(response.status_code, 200)
-                self.assertTrue(response.context["form"].is_bound)
-                for error in errors:
-                    self.assertContains(response, error)
+        cases = [({}, "Choose the ZIP file downloaded from Letterboxd.")]
+        for missing in REQUIRED_FILENAMES:
+            cases.append(({"letterboxd_zip": export_zip(
+                [(name, data) for name, data in CSV_FILES.items() if name != missing]
+            )}, f"The archive is missing {missing}."))
+        for files, error in cases:
+            with self.subTest(error=error):
+                response = self.client.post(reverse("imports:index"), files)
+                self.assertContains(response, error)
                 self.assertContains(response, 'role="alert"')
+                self.assertTrue(response.context["form"].is_bound)
                 run_import.assert_not_called()
                 self.assertFalse(ImportJob.objects.filter(user=self.user).exists())
                 self.user.profile.refresh_from_db()
                 self.assertIsNone(self.user.profile.onboarding_completed_at)
                 self.assertRedirects(self.client.get(reverse("core:home")), reverse("imports:index"))
 
-    @patch("imports.views.run_letterboxd_import")
-    def test_every_file_is_validated_even_when_the_last_file_is_valid(self, run_import):
-        self.client.force_login(self.user)
-        for empty_name in REQUIRED_FILENAMES:
-            with self.subTest(empty_name=empty_name):
-                uploads = [
-                    SimpleUploadedFile(empty_name, b""),
-                    *[csv_upload(name) for name in REQUIRED_FILENAMES if name != empty_name],
-                ]
-                response = self.client.post(reverse("imports:index"), {"letterboxd_files": uploads})
-                self.assertContains(response, "The submitted file is empty.")
-                run_import.assert_not_called()
-
-    def test_page_has_one_native_labeled_multiple_file_input(self):
+    def test_page_has_one_native_labeled_zip_input(self):
         self.client.force_login(self.user)
         response = self.client.get(reverse("imports:index"))
         self.assertContains(response, 'type="file"', count=1)
-        self.assertContains(response, 'id="letterboxd-files" name="letterboxd_files"')
-        self.assertContains(response, 'multiple required')
-        self.assertContains(response, 'for="letterboxd-files"')
+        self.assertContains(response, 'id="letterboxd-zip" name="letterboxd_zip"')
+        self.assertContains(response, 'for="letterboxd-zip"')
         self.assertContains(response, 'method="post" enctype="multipart/form-data"')
         self.assertContains(response, 'name="csrfmiddlewaretoken"')
+        self.assertContains(response, "Do not extract the archive.")
         self.assertNotContains(response, 'type="submit" disabled')
-        for name in REQUIRED_FILENAMES:
-            self.assertContains(response, f'data-file-slot="{name}"')
+        self.assertNotContains(response, 'multiple')
+        self.assertNotContains(response, 'data-file-slot')
 
     @patch("imports.views.run_letterboxd_import")
     def test_anonymous_upload_requires_login(self, run_import):
@@ -165,7 +151,7 @@ class LetterboxdImportTests(TestCase):
         process_import.return_value = import_result()
         self.client.force_login(self.user)
         response = self.client.post(reverse("imports:index"), {
-            "letterboxd_files": [csv_upload(name.upper()) for name in REQUIRED_FILENAMES],
+            "letterboxd_zip": export_zip([(name.upper(), data) for name, data in CSV_FILES.items()], name="EXPORT.ZIP"),
         })
         self.assertRedirects(response, reverse("core:home"))
         self.assertTrue(UserMovie.objects.filter(user=self.user, movie=self.movie).exists())

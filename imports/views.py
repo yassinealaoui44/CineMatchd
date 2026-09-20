@@ -6,6 +6,7 @@ from .access import user_has_completed_import
 from .forms import LetterboxdImportForm
 from .models import ImportJob
 from .services import ImportProcessingError, run_letterboxd_import
+from .zip_upload import MAX_ZIP_BYTES
 
 
 @login_required
@@ -31,6 +32,8 @@ def index(request):
                 f"Import complete — {result.job.total_processed} movies processed.",
             )
             return redirect("core:home")
+        finally:
+            form.close_uploads()
 
     latest_job = ImportJob.objects.filter(user=request.user).first()
 
@@ -42,5 +45,6 @@ def index(request):
             "import_error": import_error,
             "is_reimport": user_has_completed_import(request.user),
             "latest_job": latest_job,
+            "zip_max_bytes": MAX_ZIP_BYTES,
         },
     )

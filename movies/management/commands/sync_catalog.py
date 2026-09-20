@@ -8,6 +8,9 @@ from django.core.management.base import (
     BaseCommand,
     CommandError,
 )
+from movies.presentation import normalized_poster_path
+
+
 def optional_int(value):
     if value is None:
         return None
@@ -151,7 +154,7 @@ def movie_defaults(row):
             ),
 
         "poster_path":
-            optional_string(
+            normalized_poster_path(
                 row.get(
                     "poster_path"
                 )

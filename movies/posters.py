@@ -1,8 +1,12 @@
 from dataclasses import dataclass
+import unicodedata
 
+from django.db import transaction
+from django.utils import timezone
 from django.utils.dateparse import parse_date
 
 from .models import Movie
+from .presentation import normalized_poster_path
 
 
 @dataclass(frozen=True)
@@ -10,90 +14,49 @@ class PosterRepairResult:
     status: str
     poster_recovered: bool = False
     tmdb_id_resolved: bool = False
+    poster_path: str = ""
+    tmdb_id: int | None = None
+    reason: str = ""
     error: str = ""
 
 
 def _normalized_title(value):
-    return " ".join(str(value or "").casefold().split())
+    return " ".join(unicodedata.normalize("NFKC", str(value or "")).casefold().split())
 
 
 def _search_result_year(result):
-    release_date = str(result.get("release_date") or "")
-    if len(release_date) < 4:
-        return None
     try:
-        return int(release_date[:4])
+        release_date = parse_date(str(result.get("release_date") or ""))
     except ValueError:
         return None
+    return release_date.year if release_date else None
 
 
 def select_reliable_tmdb_match(results, *, title, year=None):
-    """Choose only an exact-title TMDB result, preferring the requested year."""
+    """Require one exact normalized title/year identity; never pick the first tie."""
     expected_title = _normalized_title(title)
-    exact_matches = [
-        result
-        for result in results or []
-        if expected_title
-        and expected_title
-        in {
-            _normalized_title(result.get("title")),
-            _normalized_title(result.get("original_title")),
-        }
-    ]
-
-    if not exact_matches:
+    if not expected_title or year is None:
         return None
-
-    if year is None:
-        return exact_matches[0]
-
-    year_matches = [
-        result for result in exact_matches if _search_result_year(result) == int(year)
-    ]
-    if year_matches:
-        return year_matches[0]
-
-    undated_matches = [
-        result for result in exact_matches if _search_result_year(result) is None
-    ]
-    if len(exact_matches) == 1 and undated_matches:
-        return undated_matches[0]
-
-    return None
+    matches = {}
+    for result in results or []:
+        if not isinstance(result, dict):
+            continue
+        tmdb_id = result.get("id")
+        if not isinstance(tmdb_id, int) or isinstance(tmdb_id, bool) or tmdb_id <= 0:
+            continue
+        titles = {_normalized_title(result.get(key)) for key in ("title", "original_title")}
+        if expected_title in titles and _search_result_year(result) == int(year):
+            matches[tmdb_id] = result
+    return next(iter(matches.values())) if len(matches) == 1 else None
 
 
-def _safe_metadata_updates(movie, metadata, resolved_tmdb_id=None):
-    updates = {}
-    tmdb_id = metadata.get("tmdb_id") or resolved_tmdb_id
-
-    if movie.tmdb_id is None and tmdb_id is not None:
-        tmdb_id = int(tmdb_id)
-        duplicate_exists = Movie.objects.exclude(pk=movie.pk).filter(tmdb_id=tmdb_id).exists()
-        if duplicate_exists:
-            raise ValueError(f"TMDB ID {tmdb_id} already belongs to another movie.")
-        updates["tmdb_id"] = tmdb_id
-
-    poster_path = str(metadata.get("poster_path") or "").strip()
-    if poster_path:
-        updates["poster_path"] = poster_path
-
-    if movie.year is None and metadata.get("year") is not None:
-        updates["year"] = int(metadata["year"])
-
-    if movie.release_date is None and metadata.get("release_date"):
-        release_date = parse_date(str(metadata["release_date"]))
-        if release_date:
-            updates["release_date"] = release_date
-
-    return updates
-
-
-def repair_movie_poster(movie, *, tmdb_client=None):
-    """Recover and persist one missing poster without changing catalog alignment."""
-    if movie.poster_path:
-        return PosterRepairResult(status="reused")
-
-    original_catalog_index = movie.catalog_index
+def repair_movie_poster(movie, *, tmdb_client=None, dry_run=False):
+    """Resolve poster metadata off the request path; dry runs never mutate rows/objects."""
+    existing_path = normalized_poster_path(movie.poster_path)
+    if existing_path:
+        return PosterRepairResult(status="reused", poster_path=existing_path, tmdb_id=movie.tmdb_id)
+    if movie.tmdb_id is None and (not movie.title.strip() or movie.year is None):
+        return PosterRepairResult(status="unresolved", reason="An exact title and release year are required.")
 
     try:
         if tmdb_client is None:
@@ -103,40 +66,52 @@ def repair_movie_poster(movie, *, tmdb_client=None):
 
         resolved_tmdb_id = movie.tmdb_id
         if resolved_tmdb_id is None:
-            search_results = tmdb_client.search_movie(movie.title, year=movie.year)
             match = select_reliable_tmdb_match(
-                search_results,
+                tmdb_client.search_movie(movie.title, year=movie.year),
                 title=movie.title,
                 year=movie.year,
             )
-            if match is None or match.get("id") is None:
-                return PosterRepairResult(status="unresolved")
-            resolved_tmdb_id = int(match["id"])
+            if match is None:
+                return PosterRepairResult(status="unresolved", reason="No unique exact title/year match.")
+            resolved_tmdb_id = match["id"]
 
         metadata = tmdb_client.get_movie_metadata(resolved_tmdb_id)
-        if not isinstance(metadata, dict):
-            return PosterRepairResult(status="unresolved")
+        if not isinstance(metadata, dict) or metadata.get("tmdb_id") != resolved_tmdb_id:
+            return PosterRepairResult(status="unresolved", reason="TMDB details did not confirm the requested ID.")
 
-        updates = _safe_metadata_updates(
-            movie,
-            metadata,
-            resolved_tmdb_id=resolved_tmdb_id,
-        )
-        tmdb_id_resolved = movie.tmdb_id is None and "tmdb_id" in updates
+        updates = {}
+        if movie.tmdb_id is None:
+            if Movie.objects.exclude(pk=movie.pk).filter(tmdb_id=resolved_tmdb_id).exists():
+                return PosterRepairResult(status="unresolved", reason="TMDB ID already belongs to another catalog row.")
+            updates["tmdb_id"] = resolved_tmdb_id
 
-        if updates:
+        poster_path = normalized_poster_path(metadata.get("poster_path"))
+        if poster_path:
+            updates["poster_path"] = poster_path
+
+        if updates and not dry_run:
+            # Do not overwrite a repair or identity change made during the lookup.
+            # The UPDATE never includes catalog_index or any recommendation metadata.
+            with transaction.atomic():
+                changed = Movie.objects.filter(
+                    pk=movie.pk,
+                    catalog_index=movie.catalog_index,
+                    tmdb_id=movie.tmdb_id,
+                    poster_path=movie.poster_path,
+                ).update(**updates, updated_at=timezone.now())
+            if not changed:
+                return PosterRepairResult(status="unresolved", reason="Movie changed during lookup; retry later.")
             for field, value in updates.items():
                 setattr(movie, field, value)
-            movie.save(update_fields=[*updates, "updated_at"])
 
-        if movie.catalog_index != original_catalog_index:
-            raise RuntimeError("Poster repair changed catalog_index.")
-
-        poster_recovered = bool(movie.poster_path)
         return PosterRepairResult(
-            status="recovered" if poster_recovered else "unresolved",
-            poster_recovered=poster_recovered,
-            tmdb_id_resolved=tmdb_id_resolved,
+            status="recovered" if poster_path else "unresolved",
+            poster_recovered=bool(poster_path),
+            tmdb_id_resolved="tmdb_id" in updates,
+            poster_path=poster_path,
+            tmdb_id=resolved_tmdb_id,
+            reason="" if poster_path else "TMDB returned no usable poster.",
         )
     except Exception as error:
-        return PosterRepairResult(status="error", error=str(error))
+        # Exception URLs/messages may include TMDB credentials. Report only the type.
+        return PosterRepairResult(status="error", error=f"Poster lookup failed ({type(error).__name__}).")

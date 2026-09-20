@@ -203,11 +203,13 @@ h1, h2 { font-family: var(--sans); font-weight: 700; line-height: 1.12; }
 .form-alert { margin-top: 14px; }
 .letterboxd-form { margin-top: 22px; }
 .drop-zone { display: flex; min-height: 190px; align-items: center; justify-content: center; flex-direction: column; padding: 26px; color: var(--muted); background: rgba(255,194,97,.018); border: 1px dashed rgba(255,194,97,.42); border-radius: 8px; text-align: center; transition: color var(--transition), background var(--transition), border-color var(--transition); }
-.drop-zone:hover, .drop-zone.is-dragging { color: var(--text); background: rgba(255,194,97,.055); border-color: var(--gold); }
+.drop-zone:focus-within { color: var(--text); background: rgba(255,194,97,.055); border-color: var(--gold); }
 .drop-zone svg { width: 34px; margin-bottom: 12px; fill: none; stroke: var(--gold); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.4; }
 .drop-zone strong { color: var(--text); font-size: 1.1rem; }
 .drop-zone span { margin-top: 4px; font-size: .74rem; }
-.drop-zone u { color: var(--gold); text-underline-offset: 3px; }
+.letterboxd-file-input { display: block; width: 100%; max-width: 380px; margin-top: 16px; color: var(--muted); font: inherit; font-size: .78rem; }
+.letterboxd-file-input::file-selector-button { margin-right: 12px; padding: 9px 12px; color: var(--gold); background: #0a0907; border: 1px solid var(--gold); border-radius: 4px; font: inherit; cursor: pointer; }
+.letterboxd-file-input:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
 .required-files { display: grid; gap: 8px; margin: 18px 0 0; padding: 0; border: 0; }
 .required-files legend { margin-bottom: 8px; color: var(--text-soft); font-size: .72rem; font-weight: 600; }
 .file-slot { position: relative; display: grid; min-height: 58px; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 12px; background: #0a0907; border: 1px solid rgba(245,239,230,.14); border-radius: 6px; }
@@ -217,9 +219,6 @@ h1, h2 { font-family: var(--sans); font-weight: 700; line-height: 1.12; }
 .file-slot > span:nth-child(2) { display: flex; min-width: 0; flex-direction: column; }
 .file-slot b { font-family: ui-monospace, monospace; font-size: .76rem; font-weight: 500; }
 .file-slot small { color: var(--muted); font-size: .62rem; }
-.file-slot label { padding: 5px 9px; color: var(--gold); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; font-size: .68rem; }
-.file-slot input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.file-slot em { grid-column: 2 / -1; color: var(--danger); font-size: .66rem; font-style: normal; }
 .file-validation-message { margin: 12px 0; color: var(--muted); font-size: .7rem; }
 .file-validation-message.is-ready { color: var(--success); }
 .processing-state { min-height: 360px; align-items: center; justify-content: center; flex-direction: column; text-align: center; }

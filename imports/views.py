@@ -10,7 +10,11 @@ from .services import ImportProcessingError, run_letterboxd_import
 
 @login_required
 def index(request):
-    form = LetterboxdImportForm(request.POST or None, request.FILES or None)
+    form = (
+        LetterboxdImportForm(request.POST, request.FILES)
+        if request.method == "POST"
+        else LetterboxdImportForm()
+    )
     import_error = ""
 
     if request.method == "POST" and form.is_valid():

@@ -1,43 +1,47 @@
-from pathlib import PurePath
-
 from django import forms
 
 
-REQUIRED_FILE_FIELDS = {
-    "ratings_file": "ratings.csv",
-    "watched_file": "watched.csv",
-    "watchlist_file": "watchlist.csv",
-}
+REQUIRED_FILENAMES = ("ratings.csv", "watched.csv", "watchlist.csv")
+
+
+class MultipleFileInput(forms.FileInput):
+    allow_multiple_selected = True
+
+
+class LetterboxdFilesField(forms.FileField):
+    widget = MultipleFileInput
+
+    def clean(self, data, initial=None):
+        uploads = data if isinstance(data, (list, tuple)) else [data] if data else []
+        files_by_name = {}
+        errors = []
+
+        for upload in uploads:
+            try:
+                upload = super().clean(upload, initial)
+            except forms.ValidationError as error:
+                errors.extend(error.messages)
+                continue
+
+            name = upload.name.casefold()
+            if name not in REQUIRED_FILENAMES:
+                errors.append(f"Unexpected file: {upload.name}. Choose only the three required CSV files.")
+            elif name in files_by_name:
+                errors.append(f"Duplicate file: {name}. Choose exactly one of each required file.")
+            else:
+                files_by_name[name] = upload
+
+        for name in REQUIRED_FILENAMES:
+            if name not in files_by_name:
+                errors.append(f"{name} is still required.")
+
+        if errors:
+            raise forms.ValidationError(errors)
+        return files_by_name
 
 
 class LetterboxdImportForm(forms.Form):
-    ratings_file = forms.FileField(label="ratings.csv")
-    watched_file = forms.FileField(label="watched.csv")
-    watchlist_file = forms.FileField(label="watchlist.csv")
-
-    def clean(self):
-        cleaned_data = super().clean()
-
-        for field_name, expected_name in REQUIRED_FILE_FIELDS.items():
-            upload = cleaned_data.get(field_name)
-            if upload is None:
-                if field_name not in self.errors:
-                    self.add_error(field_name, f"{expected_name} is still required.")
-                continue
-
-            supplied_name = PurePath(upload.name).name
-            if supplied_name.casefold() != expected_name:
-                self.add_error(
-                    field_name,
-                    f"Choose the Letterboxd file named {expected_name}.",
-                )
-            elif PurePath(supplied_name).suffix.casefold() != ".csv":
-                self.add_error(field_name, "Only CSV files can be imported.")
-
-        return cleaned_data
+    letterboxd_files = LetterboxdFilesField(label="Choose the three Letterboxd CSV files")
 
     def uploads_by_filename(self):
-        return {
-            filename: self.cleaned_data[field_name]
-            for field_name, filename in REQUIRED_FILE_FIELDS.items()
-        }
+        return self.cleaned_data["letterboxd_files"]

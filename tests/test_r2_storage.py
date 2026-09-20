@@ -180,9 +180,11 @@ def test_signup_import_top10_more_like_search_and_restart(r2, small_artifacts, m
         "poster_path": "/new.jpg",
     }
     uploads = {
-        "ratings_file": SimpleUploadedFile("ratings.csv", b"Name,Year,Rating\nFilm 0,2000,5\n"),
-        "watched_file": SimpleUploadedFile("watched.csv", b"Name,Year\nFilm 0,2000\nFilm 1,2001\n"),
-        "watchlist_file": SimpleUploadedFile("watchlist.csv", b"Name,Year\nNew Film,2024\n"),
+        "letterboxd_files": [
+            SimpleUploadedFile("ratings.csv", b"Name,Year,Rating\nFilm 0,2000,5\n"),
+            SimpleUploadedFile("watched.csv", b"Name,Year\nFilm 0,2000\nFilm 1,2001\n"),
+            SimpleUploadedFile("watchlist.csv", b"Name,Year\nNew Film,2024\n"),
+        ],
     }
     with patch("src.artifacts.storage.get_r2_store", return_value=r2), \
          patch("src.catalog.tmdb.TMDBClient", return_value=tmdb):

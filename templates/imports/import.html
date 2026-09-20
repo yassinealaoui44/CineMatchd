@@ -23,48 +23,39 @@
         </li>
         <li class="tutorial__step tutorial__step--upload">
             <span class="step-number">03</span>
-            <div class="tutorial__upload-copy"><h2>Import the three files</h2><p>Drop all three together, or choose each file below.</p></div>
+            <div class="tutorial__upload-copy"><h2>Import the three files</h2><p>Select ratings.csv, watched.csv, and watchlist.csv together in the file picker.</p></div>
 
             {% if import_error %}<div class="form-alert" role="alert">{{ import_error }}</div>{% endif %}
             {% if form.non_field_errors %}<div class="form-alert" role="alert">{{ form.non_field_errors }}</div>{% endif %}
 
             <form class="letterboxd-form" method="post" enctype="multipart/form-data" data-letterboxd-form>
                 {% csrf_token %}
-                <input class="sr-only" id="bulk-letterboxd-files" type="file" accept=".csv,text/csv" multiple data-bulk-file-input>
-
-                <div class="drop-zone" role="button" tabindex="0" aria-describedby="drop-help" data-drop-zone>
+                <div class="drop-zone">
                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v5h14v-5"></path></svg>
-                    <strong>Drop the three CSV files here</strong>
-                    <span id="drop-help">or <u>choose them from your computer</u></span>
+                    <label for="letterboxd-files"><strong>Choose the three Letterboxd CSV files</strong></label>
+                    <span id="upload-help">Select all three at once. Choosing again replaces your selection.</span>
+                    <input class="letterboxd-file-input" id="letterboxd-files" name="letterboxd_files" type="file" accept=".csv,text/csv" multiple required aria-describedby="upload-help file-message{% if form.letterboxd_files.errors %} upload-errors{% endif %}"{% if form.letterboxd_files.errors %} aria-invalid="true"{% endif %}>
                 </div>
+                {% if form.letterboxd_files.errors %}<div class="form-alert" id="upload-errors" role="alert">{{ form.letterboxd_files.errors }}<p>Please select all three files again before retrying.</p></div>{% endif %}
 
                 <fieldset class="required-files">
                     <legend>Required files</legend>
                     <div class="file-slot" data-file-slot="ratings.csv">
                         <span class="file-slot__status" aria-hidden="true" data-slot-icon>○</span>
                         <span><b>ratings.csv</b><small data-slot-status>Required</small></span>
-                        <label for="id_ratings_file">Choose<span class="sr-only"> ratings.csv</span></label>
-                        <input id="id_ratings_file" type="file" name="ratings_file" accept=".csv,text/csv" required data-required-upload="ratings.csv">
-                        {% for error in form.ratings_file.errors %}<em role="alert">{{ error }}</em>{% endfor %}
                     </div>
                     <div class="file-slot" data-file-slot="watched.csv">
                         <span class="file-slot__status" aria-hidden="true" data-slot-icon>○</span>
                         <span><b>watched.csv</b><small data-slot-status>Required</small></span>
-                        <label for="id_watched_file">Choose<span class="sr-only"> watched.csv</span></label>
-                        <input id="id_watched_file" type="file" name="watched_file" accept=".csv,text/csv" required data-required-upload="watched.csv">
-                        {% for error in form.watched_file.errors %}<em role="alert">{{ error }}</em>{% endfor %}
                     </div>
                     <div class="file-slot" data-file-slot="watchlist.csv">
                         <span class="file-slot__status" aria-hidden="true" data-slot-icon>○</span>
                         <span><b>watchlist.csv</b><small data-slot-status>Required</small></span>
-                        <label for="id_watchlist_file">Choose<span class="sr-only"> watchlist.csv</span></label>
-                        <input id="id_watchlist_file" type="file" name="watchlist_file" accept=".csv,text/csv" required data-required-upload="watchlist.csv">
-                        {% for error in form.watchlist_file.errors %}<em role="alert">{{ error }}</em>{% endfor %}
                     </div>
                 </fieldset>
 
-                <div class="file-validation-message" role="status" aria-live="polite" data-file-message>All three files are required.</div>
-                <button class="button button--primary button--full" type="submit" disabled data-import-submit>Import My Letterboxd Data <span aria-hidden="true">→</span></button>
+                <div class="file-validation-message" id="file-message" role="status" aria-live="polite" data-file-message>All three files are required.</div>
+                <button class="button button--primary button--full" type="submit" data-import-submit>Import My Letterboxd Data <span aria-hidden="true">→</span></button>
             </form>
 
             <section class="processing-state" aria-live="polite" hidden data-processing-state>

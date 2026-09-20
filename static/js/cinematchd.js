@@ -16,109 +16,56 @@
 
     if (importForm) {
         const requiredNames = ["ratings.csv", "watched.csv", "watchlist.csv"];
-        const inputs = new Map(
-            Array.from(importForm.querySelectorAll("[data-required-upload]"))
-                .map((input) => [input.dataset.requiredUpload, input])
-        );
-        const bulkInput = document.querySelector("[data-bulk-file-input]");
-        const dropZone = document.querySelector("[data-drop-zone]");
+        const bulkInput = importForm.querySelector("#letterboxd-files");
         const submitButton = importForm.querySelector("[data-import-submit]");
         const statusMessage = importForm.querySelector("[data-file-message]");
         const processingState = document.querySelector("[data-processing-state]");
-        let rejectedNames = [];
-
-        const setInputFile = (input, file) => {
-            const transfer = new DataTransfer();
-            transfer.items.add(file);
-            input.files = transfer.files;
-        };
-
-        const selectedFile = (input) => (
-            input && input.files && input.files.length ? input.files[0] : null
-        );
 
         const renderState = () => {
-            let readyCount = 0;
+            const files = Array.from(bulkInput.files || []);
+            const counts = new Map();
+            const errors = [];
+
+            files.forEach((file) => {
+                const name = file.name.toLowerCase();
+                counts.set(name, (counts.get(name) || 0) + 1);
+                if (!requiredNames.includes(name)) {
+                    errors.push(`Unexpected file: ${file.name}. Choose only the three required CSV files.`);
+                }
+                if (file.size === 0) errors.push(`Empty file: ${file.name}. Choose a fresh Letterboxd export.`);
+            });
 
             requiredNames.forEach((filename) => {
-                const input = inputs.get(filename);
+                const count = counts.get(filename) || 0;
                 const slot = importForm.querySelector(`[data-file-slot="${filename}"]`);
                 const icon = slot.querySelector("[data-slot-icon]");
                 const status = slot.querySelector("[data-slot-status]");
-                const file = selectedFile(input);
-                const isCorrect = Boolean(file && file.name.toLowerCase() === filename);
+                const isCorrect = count === 1 && files.some(
+                    (file) => file.name.toLowerCase() === filename && file.size > 0
+                );
 
                 slot.classList.toggle("is-ready", isCorrect);
                 icon.textContent = isCorrect ? "✓" : "○";
-                status.textContent = isCorrect ? "Selected" : "Required";
-
-                if (file && !isCorrect) {
-                    input.setCustomValidity(`Choose the file named ${filename}.`);
-                    status.textContent = `Wrong file: ${file.name}`;
-                } else {
-                    input.setCustomValidity("");
-                }
-
-                if (isCorrect) readyCount += 1;
+                status.textContent = isCorrect ? "Selected" : count > 1 ? "Duplicate" : count ? "Empty file" : "Required";
+                if (count === 0) errors.push(`${filename} is still required.`);
+                if (count > 1) errors.push(`Duplicate file: ${filename}. Choose exactly one of each required file.`);
             });
 
-            const missingCount = requiredNames.length - readyCount;
-            const allReady = missingCount === 0;
+            const allReady = errors.length === 0;
+            bulkInput.setCustomValidity(errors.join(" "));
             submitButton.disabled = !allReady;
             statusMessage.classList.toggle("is-ready", allReady);
-            if (allReady) {
-                statusMessage.textContent = "All three files are ready to import.";
-            } else if (rejectedNames.length) {
-                statusMessage.textContent =
-                    `Ignored ${rejectedNames.join(", ")}. Choose only ratings.csv, watched.csv, and watchlist.csv.`;
-            } else {
-                statusMessage.textContent =
-                    `${missingCount} required file${missingCount === 1 ? "" : "s"} still missing.`;
-            }
+            statusMessage.textContent = allReady
+                ? "All three files are ready to import."
+                : errors.join(" ");
         };
 
-        const addFiles = (fileList) => {
-            rejectedNames = [];
-            Array.from(fileList).forEach((file) => {
-                const expectedName = file.name.toLowerCase();
-                const input = inputs.get(expectedName);
-                if (input && expectedName.endsWith(".csv")) {
-                    setInputFile(input, file);
-                } else {
-                    rejectedNames.push(file.name);
-                }
-            });
+        bulkInput.addEventListener("change", renderState);
+        // Restore the form when the browser brings this page back from its cache.
+        window.addEventListener("pageshow", () => {
+            importForm.hidden = false;
+            processingState.hidden = true;
             renderState();
-        };
-
-        inputs.forEach((input) => input.addEventListener("change", () => {
-            rejectedNames = [];
-            renderState();
-        }));
-        bulkInput.addEventListener("change", () => addFiles(bulkInput.files));
-
-        dropZone.addEventListener("click", () => bulkInput.click());
-        dropZone.addEventListener("keydown", (event) => {
-            if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                bulkInput.click();
-            }
-        });
-
-        ["dragenter", "dragover"].forEach((eventName) => {
-            dropZone.addEventListener(eventName, (event) => {
-                event.preventDefault();
-                dropZone.classList.add("is-dragging");
-            });
-        });
-        ["dragleave", "drop"].forEach((eventName) => {
-            dropZone.addEventListener(eventName, (event) => {
-                event.preventDefault();
-                dropZone.classList.remove("is-dragging");
-            });
-        });
-        dropZone.addEventListener("drop", (event) => {
-            if (event.dataTransfer) addFiles(event.dataTransfer.files);
         });
 
         importForm.addEventListener("submit", (event) => {

@@ -4,11 +4,21 @@ import numpy as np
 import pandas as pd
 from scipy.sparse import csr_matrix, vstack
 
-from src.features.metadata import vectorize_movie
+from src.features.metadata import (
+    build_context_feature_weights,
+    build_metadata_soup,
+)
 
 
 class NoKnownMetadataFeatures(ValueError):
     """A resolved movie cannot be represented in the fixed feature space."""
+
+
+def raise_no_known_metadata_features():
+    """Raise the canonical rejection from this module for safe diagnostics."""
+    raise NoKnownMetadataFeatures(
+        "New movie contains no metadata features known by the current TF-IDF vocabulary."
+    )
 
 
 @dataclass
@@ -23,6 +33,18 @@ class ExpansionResult:
 
     catalog_index: int
     movie: dict
+
+
+@dataclass
+class BatchExpansionResult:
+    """Result of one aligned append for a deterministic batch of movies."""
+
+    movies: pd.DataFrame
+    metadata_matrix: csr_matrix
+    contextual_matrix: csr_matrix
+    catalog_indices: list[int]
+    added_movies: list[dict]
+    unrepresented_movies: list[dict]
 
 
 def validate_catalog_alignment(
@@ -116,33 +138,6 @@ def _prepare_catalog(movies):
     return movies
 
 
-def _movie_already_exists(
-    movies,
-    tmdb_id,
-):
-    """
-    Check whether this TMDB movie already exists
-    in the shared CineMatchd catalog.
-    """
-
-    if (
-        tmdb_id is None
-        or "tmdb_id" not in movies.columns
-    ):
-        return False
-
-    existing_ids = pd.to_numeric(
-        movies["tmdb_id"],
-        errors="coerce",
-    )
-
-    return bool(
-        existing_ids.eq(
-            int(tmdb_id)
-        ).any()
-    )
-
-
 def append_movie_to_catalog(
     movies,
     metadata_matrix,
@@ -165,114 +160,149 @@ def append_movie_to_catalog(
         8. validate everything again
     """
 
-    movies = _prepare_catalog(movies)
-
-    metadata_matrix = (
-        metadata_matrix.tocsr()
-    )
-
-    contextual_matrix = (
-        contextual_matrix.tocsr()
-    )
-
-    validate_catalog_alignment(
-        movies,
-        metadata_matrix,
-        contextual_matrix,
-        feature_names,
-    )
-
-    tmdb_id = movie.get("tmdb_id")
-
-    if tmdb_id is None:
-        raise ValueError(
-            "Cannot add a movie without tmdb_id."
-        )
-
-    if _movie_already_exists(
-        movies,
-        tmdb_id,
-    ):
-        raise ValueError(
-            f"TMDB movie {tmdb_id} already exists "
-            "in the CineMatchd catalog."
-        )
-
-    (
-        metadata_soup,
-        metadata_vector,
-        contextual_vector,
-    ) = vectorize_movie(
-        movie=movie,
+    result = append_movies_to_catalog(
+        movies=movies,
+        metadata_matrix=metadata_matrix,
+        contextual_matrix=contextual_matrix,
         vectorizer=vectorizer,
         feature_names=feature_names,
+        new_movies=[movie],
     )
-
-    if metadata_vector.nnz == 0:
+    if result.unrepresented_movies:
         raise NoKnownMetadataFeatures(
             "New movie contains no metadata features "
             "known by the current TF-IDF vocabulary."
         )
-
-    new_catalog_index = len(movies)
-
-    new_movie = dict(movie)
-
-    new_movie["catalog_index"] = (
-        new_catalog_index
+    return ExpansionResult(
+        movies=result.movies,
+        metadata_matrix=result.metadata_matrix,
+        contextual_matrix=result.contextual_matrix,
+        catalog_index=result.catalog_indices[0],
+        movie=result.added_movies[0],
     )
 
-    new_movie["metadata_soup"] = (
-        metadata_soup
+
+def append_movies_to_catalog(
+    movies,
+    metadata_matrix,
+    contextual_matrix,
+    vectorizer,
+    feature_names,
+    new_movies,
+    performance=None,
+):
+    """Append a movie batch with one transform, concat, and vstack per matrix.
+
+    The input order is authoritative. Movies which transform to an all-zero row
+    are returned in ``unrepresented_movies`` and are not assigned an index.
+    """
+    movies = _prepare_catalog(movies)
+    metadata_matrix = metadata_matrix.tocsr()
+    contextual_matrix = contextual_matrix.tocsr()
+    validate_catalog_alignment(
+        movies, metadata_matrix, contextual_matrix, feature_names,
     )
 
-    new_movie.setdefault(
-        "catalog_source",
-        "tmdb_dynamic",
-    )
+    batch = [dict(movie) for movie in new_movies]
+    if not batch:
+        return BatchExpansionResult(
+            movies, metadata_matrix, contextual_matrix, [], [], [],
+        )
 
-    new_movie_df = pd.DataFrame(
-        [new_movie]
-    )
+    existing_ids = set()
+    if "tmdb_id" in movies.columns:
+        existing_ids = {
+            int(value)
+            for value in pd.to_numeric(movies["tmdb_id"], errors="coerce").dropna()
+        }
+    batch_ids = set()
+    for movie in batch:
+        tmdb_id = movie.get("tmdb_id")
+        if tmdb_id is None:
+            raise ValueError("Cannot add a movie without tmdb_id.")
+        tmdb_id = int(tmdb_id)
+        if tmdb_id in existing_ids or tmdb_id in batch_ids:
+            raise ValueError(
+                f"TMDB movie {tmdb_id} already exists in the CineMatchd catalog."
+            )
+        batch_ids.add(tmdb_id)
+
+    if performance is None:
+        soups = [build_metadata_soup(movie) for movie in batch]
+        vectors = vectorizer.transform(soups).tocsr()
+    else:
+        with performance.stage("feature_generation"):
+            soups = [build_metadata_soup(movie) for movie in batch]
+        with performance.stage("metadata_vectorization"):
+            vectors = vectorizer.transform(soups).tocsr()
+
+    if vectors.shape[1] != len(feature_names):
+        raise ValueError(
+            "Loaded TF-IDF vectorizer does not match the CineMatchd feature space."
+        )
+
+    represented_positions = [
+        index
+        for index in range(vectors.shape[0])
+        if vectors.indptr[index] != vectors.indptr[index + 1]
+    ]
+    represented_set = set(represented_positions)
+    unrepresented = [
+        movie for index, movie in enumerate(batch) if index not in represented_set
+    ]
+    if not represented_positions:
+        return BatchExpansionResult(
+            movies, metadata_matrix, contextual_matrix, [], [], unrepresented,
+        )
+
+    represented_vectors = vectors[represented_positions].tocsr()
+    weights = build_context_feature_weights(feature_names)
+    if performance is None:
+        represented_contextual = represented_vectors.multiply(weights).tocsr()
+    else:
+        with performance.stage("contextual_vectorization"):
+            represented_contextual = represented_vectors.multiply(weights).tocsr()
+
+    start = len(movies)
+    added_movies = []
+    for offset, position in enumerate(represented_positions):
+        movie = batch[position]
+        movie["catalog_index"] = start + offset
+        movie["metadata_soup"] = soups[position]
+        movie.setdefault("catalog_source", "tmdb_dynamic")
+        added_movies.append(movie)
 
     updated_movies = pd.concat(
-        [
-            movies,
-            new_movie_df,
-        ],
-        ignore_index=True,
-        sort=False,
+        [movies, pd.DataFrame(added_movies)], ignore_index=True, sort=False,
     )
-
-    updated_metadata_matrix = vstack(
-        [
-            metadata_matrix,
-            metadata_vector,
-        ],
-        format="csr",
-    )
-
-    updated_contextual_matrix = vstack(
-        [
-            contextual_matrix,
-            contextual_vector,
-        ],
-        format="csr",
-    )
+    if performance is None:
+        updated_metadata = vstack(
+            [metadata_matrix, represented_vectors], format="csr",
+        )
+        updated_contextual = vstack(
+            [contextual_matrix, represented_contextual], format="csr",
+        )
+    else:
+        with performance.stage("sparse_matrix_append"):
+            updated_metadata = vstack(
+                [metadata_matrix, represented_vectors], format="csr",
+            )
+            updated_contextual = vstack(
+                [contextual_matrix, represented_contextual], format="csr",
+            )
+        performance.increment("metadata_vstack_calls")
+        performance.increment("contextual_vstack_calls")
 
     validate_catalog_alignment(
-        updated_movies,
-        updated_metadata_matrix,
-        updated_contextual_matrix,
-        feature_names,
+        updated_movies, updated_metadata, updated_contextual, feature_names,
     )
-
-    return ExpansionResult(
+    return BatchExpansionResult(
         movies=updated_movies,
-        metadata_matrix=updated_metadata_matrix,
-        contextual_matrix=updated_contextual_matrix,
-        catalog_index=new_catalog_index,
-        movie=new_movie,
+        metadata_matrix=updated_metadata,
+        contextual_matrix=updated_contextual,
+        catalog_indices=[movie["catalog_index"] for movie in added_movies],
+        added_movies=added_movies,
+        unrepresented_movies=unrepresented,
     )
 
 

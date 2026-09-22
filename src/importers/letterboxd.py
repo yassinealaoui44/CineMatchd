@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import nullcontext
 import re
 import unicodedata
 
@@ -81,29 +82,7 @@ def load_optional_csv(
 
     return pd.read_csv(filepath)
 
-def load_letterboxd_interactions(
-    export_directory
-):
-    ratings = load_optional_csv(
-        export_directory,
-        "ratings.csv"
-    )
-
-    watched = load_optional_csv(
-        export_directory,
-        "watched.csv"
-    )
-
-    watchlist = load_optional_csv(
-        export_directory,
-        "watchlist.csv"
-    )
-
-    diary = load_optional_csv(
-        export_directory,
-        "diary.csv"
-    )
-
+def _combine_letterboxd_interactions(ratings, watched, watchlist, diary):
     interactions = {}
     if not ratings.empty:
 
@@ -217,30 +196,45 @@ def load_letterboxd_interactions(
         interactions.values(),
         columns=["movie_key", "title", "year", "rating", "has_rating", "watched", "in_watchlist"],
     )
+
+
+def load_letterboxd_interactions(export_directory, performance=None):
+    csv_timer = performance.stage("csv_parsing") if performance else nullcontext()
+    with csv_timer:
+        ratings = load_optional_csv(export_directory, "ratings.csv")
+        watched = load_optional_csv(export_directory, "watched.csv")
+        watchlist = load_optional_csv(export_directory, "watchlist.csv")
+        diary = load_optional_csv(export_directory, "diary.csv")
+    normalization_timer = (
+        performance.stage("normalization") if performance else nullcontext()
+    )
+    with normalization_timer:
+        return _combine_letterboxd_interactions(ratings, watched, watchlist, diary)
+
+
 def match_interactions_to_catalog(
     interactions,
-    movies_catalog
+    movies_catalog,
+    performance=None,
 ):
     catalog = movies_catalog.copy()
-
-    catalog["movie_key"] = [
-        build_movie_key(title, year)
-        for title, year in zip(
-            catalog["title"],
-            catalog["year"]
-        )
-    ]
-
-    matched = interactions.merge(
-        catalog[
-            [
-                "catalog_index",
-                "movie_key"
-            ]
-        ],
-        on="movie_key",
-        how="left"
+    normalization_timer = (
+        performance.stage("normalization") if performance else nullcontext()
     )
+    with normalization_timer:
+        catalog["movie_key"] = [
+            build_movie_key(title, year)
+            for title, year in zip(catalog["title"], catalog["year"])
+        ]
+    matching_timer = (
+        performance.stage("catalog_matching") if performance else nullcontext()
+    )
+    with matching_timer:
+        matched = interactions.merge(
+            catalog[["catalog_index", "movie_key"]],
+            on="movie_key",
+            how="left",
+        )
 
     unmatched_movies = (
         matched[
@@ -291,18 +285,21 @@ def match_interactions_to_catalog(
     return user_history, unmatched_movies
 def import_letterboxd_user(
     export_directory,
-    movies_catalog
+    movies_catalog,
+    performance=None,
 ):
     interactions = (
         load_letterboxd_interactions(
-            export_directory
+            export_directory,
+            performance=performance,
         )
     )
 
     user_history, unmatched_movies = (
         match_interactions_to_catalog(
             interactions,
-            movies_catalog
+            movies_catalog,
+            performance=performance,
         )
     )
 

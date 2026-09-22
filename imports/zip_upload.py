@@ -1,12 +1,14 @@
 """Bounded, read-only handling of untrusted Letterboxd export archives."""
 import csv
 from io import BytesIO, StringIO
+import logging
 import math
 import stat
 import struct
 import unicodedata
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 import zlib
+from time import perf_counter
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -21,6 +23,7 @@ MAX_COMPRESSION_RATIO = 200
 MAX_DIRECTORY_BYTES = 2 * 1024 * 1024
 MAX_MEMBER_NAME_LENGTH = 512
 READ_CHUNK_BYTES = 64 * 1024
+logger = logging.getLogger(__name__)
 
 
 def _check_zip_envelope(upload):
@@ -133,6 +136,7 @@ def _validate_csv(name, payload):
 
 def read_letterboxd_zip(upload):
     """Return only three canonical UploadedFiles; no archive paths are written to disk."""
+    started_at = perf_counter()
     if not upload.name.casefold().endswith(".zip"):
         raise ValidationError("Choose the ZIP file downloaded from Letterboxd. Do not extract it.")
     uploads = {}
@@ -150,6 +154,13 @@ def read_letterboxd_zip(upload):
     except (BadZipFile, EOFError, OSError, RuntimeError, NotImplementedError, ValueError, struct.error, zlib.error):
         raise ValidationError("The ZIP is corrupt or unreadable. Download your Letterboxd export again.") from None
     finally:
+        logger.info(
+            "Letterboxd import performance stage=zip_open_csv_validation "
+            "duration_ms=%.2f required_file_count=%s success=%s",
+            (perf_counter() - started_at) * 1000,
+            len(uploads),
+            completed,
+        )
         if not completed:
             for member_upload in uploads.values():
                 member_upload.close()

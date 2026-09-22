@@ -4,6 +4,7 @@ Only trusted, private buckets may hold pickle/joblib artifacts. SHA-256 protects
 integrity, not authenticity. CURRENT is the sole remote source of truth.
 """
 from functools import lru_cache
+from contextlib import nullcontext
 import hashlib
 import json
 import logging
@@ -144,7 +145,7 @@ class R2ArtifactStore:
                 logger.error("R2 snapshot download/validation failed (%s)", type(error).__name__)
                 raise ArtifactStorageError("R2 snapshot download/validation failed; check access and snapshot integrity.") from None
 
-    def publish(self, artifacts, *, expected_snapshot_id):
+    def publish(self, artifacts, *, expected_snapshot_id, performance=None):
         """Write a new immutable bundle; verify every remote byte before CAS CURRENT."""
         from src.artifacts.store import save_catalog_snapshot
         from src.artifacts.loader import validate_runtime_artifacts
@@ -156,34 +157,45 @@ class R2ArtifactStore:
             validate_runtime_artifacts(artifacts)
             with TemporaryDirectory(dir=self.cache) as staging:
                 root = Path(staging)
-                snapshot_id = save_catalog_snapshot(
-                    artifacts.movies, artifacts.metadata_matrix, artifacts.contextual_matrix,
-                    feature_names=artifacts.feature_names, snapshot_root=root,
+                snapshot_timer = (
+                    performance.stage("artifact_snapshot_creation")
+                    if performance else nullcontext()
                 )
-                directory = root / snapshot_id
-                joblib.dump(artifacts.vectorizer, directory / "vectorizer.joblib")
-                np.save(directory / "feature_names.npy", artifacts.feature_names)
-                # Validate the serialized vectorizer and its feature order as well.
-                vectorizer = joblib.load(directory / "vectorizer.joblib")
-                names = np.load(directory / "feature_names.npy", allow_pickle=True)
-                if not np.array_equal(vectorizer.get_feature_names_out(), names):
-                    raise ArtifactStorageError("Vectorizer vocabulary differs from feature-name order.")
-                manifest_path = directory / "manifest.json"
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                manifest["files"] = {name: file_digest(directory / name) for name in SNAPSHOT_FILES}
-                manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-                for name in (*SNAPSHOT_FILES, "manifest.json"):
-                    key = self._key(f"{snapshot_id}/{name}")
-                    with (directory / name).open("rb") as stream:
-                        self.client.put_object(Bucket=self.bucket, Key=key, Body=stream, IfNoneMatch="*")
-                    # Stream the remote object back: ETag alone is not a content hash.
-                    self._download(key, root / "verify", file_digest(directory / name))
-                condition = {"IfMatch": etag} if etag else {"IfNoneMatch": "*"}
-                self.client.put_object(
-                    Bucket=self.bucket, Key=self._key("CURRENT"),
-                    Body=snapshot_id.encode("utf-8"), ContentType="text/plain",
-                    **condition,
+                with snapshot_timer:
+                    snapshot_id = save_catalog_snapshot(
+                        artifacts.movies, artifacts.metadata_matrix, artifacts.contextual_matrix,
+                        feature_names=artifacts.feature_names, snapshot_root=root,
+                    )
+                    directory = root / snapshot_id
+                    joblib.dump(artifacts.vectorizer, directory / "vectorizer.joblib")
+                    np.save(directory / "feature_names.npy", artifacts.feature_names)
+                    # Validate the serialized vectorizer and its feature order as well.
+                    vectorizer = joblib.load(directory / "vectorizer.joblib")
+                    names = np.load(directory / "feature_names.npy", allow_pickle=True)
+                    if not np.array_equal(vectorizer.get_feature_names_out(), names):
+                        raise ArtifactStorageError("Vectorizer vocabulary differs from feature-name order.")
+                    manifest_path = directory / "manifest.json"
+                    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    manifest["files"] = {name: file_digest(directory / name) for name in SNAPSHOT_FILES}
+                    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+                publication_timer = (
+                    performance.stage("r2_publication") if performance else nullcontext()
                 )
+                with publication_timer:
+                    for name in (*SNAPSHOT_FILES, "manifest.json"):
+                        key = self._key(f"{snapshot_id}/{name}")
+                        with (directory / name).open("rb") as stream:
+                            self.client.put_object(Bucket=self.bucket, Key=key, Body=stream, IfNoneMatch="*")
+                        # Stream the remote object back: ETag alone is not a content hash.
+                        self._download(key, root / "verify", file_digest(directory / name))
+                    condition = {"IfMatch": etag} if etag else {"IfNoneMatch": "*"}
+                    self.client.put_object(
+                        Bucket=self.bucket, Key=self._key("CURRENT"),
+                        Body=snapshot_id.encode("utf-8"), ContentType="text/plain",
+                        **condition,
+                    )
+                if performance:
+                    performance.increment("snapshot_publications")
                 self._artifacts = None
                 logger.info("Published complete R2 snapshot %s", snapshot_id)
                 return snapshot_id

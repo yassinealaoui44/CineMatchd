@@ -153,6 +153,7 @@ h1, h2 { font-family: var(--sans); font-weight: 700; line-height: 1.12; }
 .auth-card__intro { max-width: 315px; margin: 10px auto 24px; color: var(--muted); }
 .auth-form { display: grid; gap: 14px; text-align: left; }
 .form-field { display: grid; gap: 6px; }
+.form-field--honeypot { position: absolute !important; left: -10000px !important; width: 1px !important; height: 1px !important; overflow: hidden !important; }
 .form-field label { color: var(--text-soft); font-size: .72rem; }
 .form-field input, .movie-search input { width: 100%; height: 46px; padding: 0 13px; color: var(--text); background: #090806; border: 1px solid rgba(245,239,230,.2); border-radius: 6px; outline: 0; }
 .form-field input:focus, .movie-search input:focus { border-color: var(--gold); }
@@ -160,6 +161,7 @@ h1, h2 { font-family: var(--sans); font-weight: 700; line-height: 1.12; }
 .field-error { color: var(--danger); font-size: .68rem; }
 .form-errors, .form-alert { padding: 10px 12px; color: #ffd0c6; background: rgba(255,156,131,.07); border: 1px solid rgba(255,156,131,.3); border-radius: 6px; font-size: .74rem; }
 .form-errors ul { padding-left: 17px; }
+.turnstile-widget { display: flex; min-height: 65px; align-items: center; justify-content: center; overflow: hidden; }
 .auth-card__switch { margin-top: 19px; color: var(--muted); font-size: .74rem; }
 .auth-card__switch a { color: var(--gold); }
 

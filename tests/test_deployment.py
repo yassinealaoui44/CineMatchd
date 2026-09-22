@@ -77,7 +77,7 @@ def test_health_does_not_access_database_or_artifacts(client):
 
 
 def test_environment_boolean_and_list_parsing(monkeypatch):
-    from config.environment import env_bool, env_list
+    from config.environment import env_bool, env_int, env_list
     from django.core.exceptions import ImproperlyConfigured
 
     monkeypatch.setenv("TEST_FLAG", " False ")
@@ -87,6 +87,11 @@ def test_environment_boolean_and_list_parsing(monkeypatch):
         env_bool("TEST_FLAG")
     monkeypatch.setenv("HOST_LIST", " a.example, ,b.example ")
     assert env_list("HOST_LIST") == ["a.example", "b.example"]
+    monkeypatch.setenv("TEST_LIMIT", "12")
+    assert env_int("TEST_LIMIT", 5) == 12
+    monkeypatch.setenv("TEST_LIMIT", "zero")
+    with pytest.raises(ImproperlyConfigured, match="TEST_LIMIT"):
+        env_int("TEST_LIMIT", 5)
 
 
 def test_neon_url_preserves_ssl(monkeypatch):
@@ -110,7 +115,7 @@ def test_local_database_fallback(monkeypatch):
     assert config["PORT"] == "5433"
 
 
-@pytest.mark.parametrize("missing", ["SECRET_KEY", "ALLOWED_HOSTS", "R2_BUCKET_NAME", "DATABASE_URL", "CSRF_TRUSTED_ORIGINS", "TMDB_API_READ_TOKEN"])
+@pytest.mark.parametrize("missing", ["SECRET_KEY", "ALLOWED_HOSTS", "R2_BUCKET_NAME", "DATABASE_URL", "CSRF_TRUSTED_ORIGINS", "TMDB_API_READ_TOKEN", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"])
 def test_missing_production_config_is_clear(missing):
     env = {key: value for key, value in os.environ.items() if key in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"}}
     env.update(CINEMATCHD_LOAD_DOTENV="False", DEBUG="False", SECRET_KEY="test-key-" * 10,
@@ -118,7 +123,8 @@ def test_missing_production_config_is_clear(missing):
                R2_ENDPOINT_URL="https://r2.example", R2_ACCESS_KEY_ID="test",
                R2_SECRET_ACCESS_KEY="test", R2_BUCKET_NAME="test",
                DATABASE_URL="postgresql://test:dummy@localhost/test?sslmode=require",
-               CSRF_TRUSTED_ORIGINS="https://test.example", TMDB_API_READ_TOKEN="test")
+               CSRF_TRUSTED_ORIGINS="https://test.example", TMDB_API_READ_TOKEN="test",
+               TURNSTILE_ENABLED="True", TURNSTILE_SITE_KEY="test-site", TURNSTILE_SECRET_KEY="test-secret")
     env.pop(missing)
     result = subprocess.run([sys.executable, "-c", "import config.settings"], env=env, capture_output=True, text=True)
     assert result.returncode != 0

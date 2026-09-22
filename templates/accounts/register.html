@@ -2,6 +2,7 @@
 
 {% block title %}Create an account · CineMatchd{% endblock %}
 {% block body_class %}auth-page{% endblock %}
+{% block extra_head %}{% if turnstile_enabled %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}{% endblock %}
 
 {% block content %}
 <div class="auth-shell">
@@ -10,11 +11,14 @@
         <p class="eyebrow">Begin your film story</p><h1 id="register-title">Create Account</h1><p class="auth-card__intro">Create a profile, then import your Letterboxd data to begin.</p>
         <form method="post" class="auth-form">
             {% csrf_token %}
+            <div class="form-field form-field--honeypot" aria-hidden="true"><label for="id_contact_fax">Fax number</label><input type="text" id="id_contact_fax" name="contact_fax" tabindex="-1" autocomplete="off"></div>
+            {% if security_error %}<div class="form-errors" role="alert">{{ security_error }}</div>{% endif %}
             {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
             <div class="form-field"><label for="{{ form.username.id_for_label }}">Username</label>{{ form.username }}{% if form.username.help_text %}<small class="field-help">Letters, digits, and @/./+/-/_ only.</small>{% endif %}{% for error in form.username.errors %}<small class="field-error">{{ error }}</small>{% endfor %}</div>
             <div class="form-field"><label for="{{ form.email.id_for_label }}">Email</label>{{ form.email }}{% for error in form.email.errors %}<small class="field-error">{{ error }}</small>{% endfor %}</div>
             <div class="form-field"><label for="{{ form.password1.id_for_label }}">Password</label>{{ form.password1 }}{% for error in form.password1.errors %}<small class="field-error">{{ error }}</small>{% endfor %}</div>
             <div class="form-field"><label for="{{ form.password2.id_for_label }}">Confirm password</label>{{ form.password2 }}{% for error in form.password2.errors %}<small class="field-error">{{ error }}</small>{% endfor %}</div>
+            {% if turnstile_enabled %}<div class="turnstile-widget"><div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="register" data-theme="dark"></div></div>{% endif %}
             <button class="button button--primary button--full" type="submit">Create account <span aria-hidden="true">→</span></button>
         </form>
         <p class="auth-card__switch">Already have an account? <a href="{% url 'accounts:login' %}">Login</a></p>

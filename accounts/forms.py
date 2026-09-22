@@ -12,11 +12,16 @@ class RegistrationForm(UserCreationForm):
     class Meta(UserCreationForm.Meta):
         model = User
         fields = ("username", "email")
+        error_messages = {
+            "username": {
+                "unique": "Unable to create an account with these details.",
+            },
+        }
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
         if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("An account already uses this email address.")
+            raise forms.ValidationError("Unable to create an account with these details.")
         return email
 
     def save(self, commit=True):

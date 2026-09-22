@@ -14,7 +14,7 @@ from pathlib import Path
 import os
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
-from .environment import database_config, env_bool, env_list
+from .environment import database_config, env_bool, env_int, env_list
 
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -61,8 +61,11 @@ if ARTIFACT_STORAGE_BACKEND == "r2":
         if not any(os.getenv(name, "").strip() for name in ("TMDB_API_READ_TOKEN", "TMDB_TOKEN", "TMDB_API_KEY")):
             raise ImproperlyConfigured("TMDB_API_READ_TOKEN (or TMDB_API_KEY) is required in production.")
 
-# Trust this header only behind Render's HTTPS reverse proxy.
-if env_bool("TRUST_PROXY_HEADERS", False):
+# Trust these headers only when the application is reachable exclusively through
+# the deployment platform's reverse proxy. Railway documents X-Real-IP as its
+# client-address header and X-Forwarded-Proto as the original scheme header.
+TRUST_PROXY_HEADERS = env_bool("TRUST_PROXY_HEADERS", False)
+if TRUST_PROXY_HEADERS:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", not DEBUG)
 SECURE_REDIRECT_EXEMPT = [r"^health/$"]
@@ -71,6 +74,30 @@ CSRF_COOKIE_SECURE = not DEBUG
 SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0
 SECURE_HSTS_INCLUDE_SUBDOMAINS = False
 SECURE_HSTS_PRELOAD = False
+
+# Abuse protection. Fixed-window counters are stored in PostgreSQL through the
+# core.RateLimitBucket model, so every Gunicorn worker/replica shares them.
+REGISTRATION_RATE_LIMIT = env_int("REGISTRATION_RATE_LIMIT", 5)
+REGISTRATION_RATE_WINDOW_SECONDS = env_int("REGISTRATION_RATE_WINDOW_SECONDS", 600)
+REGISTRATION_BURST_RATE_LIMIT = env_int("REGISTRATION_BURST_RATE_LIMIT", 20)
+REGISTRATION_BURST_WINDOW_SECONDS = env_int("REGISTRATION_BURST_WINDOW_SECONDS", 3600)
+LOGIN_RATE_LIMIT = env_int("LOGIN_RATE_LIMIT", 10)
+LOGIN_IDENTITY_RATE_LIMIT = env_int("LOGIN_IDENTITY_RATE_LIMIT", 5)
+LOGIN_RATE_WINDOW_SECONDS = env_int("LOGIN_RATE_WINDOW_SECONDS", 600)
+IMPORT_RATE_LIMIT = env_int("IMPORT_RATE_LIMIT", 3)
+IMPORT_RATE_WINDOW_SECONDS = env_int("IMPORT_RATE_WINDOW_SECONDS", 900)
+
+TURNSTILE_ENABLED = env_bool("TURNSTILE_ENABLED", not DEBUG)
+TURNSTILE_SITE_KEY = os.getenv("TURNSTILE_SITE_KEY", "").strip()
+TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY", "").strip()
+TURNSTILE_VERIFY_TIMEOUT_SECONDS = 3
+if TURNSTILE_ENABLED:
+    for name, value in (
+        ("TURNSTILE_SITE_KEY", TURNSTILE_SITE_KEY),
+        ("TURNSTILE_SECRET_KEY", TURNSTILE_SECRET_KEY),
+    ):
+        if not value:
+            raise ImproperlyConfigured(f"{name} is required when TURNSTILE_ENABLED=True.")
 
 
 # Application definition

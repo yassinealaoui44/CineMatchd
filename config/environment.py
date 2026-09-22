@@ -18,6 +18,17 @@ def env_list(name, default=""):
     return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
 
 
+def env_int(name, default, *, minimum=1):
+    value = os.environ.get(name, str(default)).strip()
+    try:
+        parsed = int(value)
+    except ValueError:
+        raise ImproperlyConfigured(f"{name} must be an integer.") from None
+    if parsed < minimum:
+        raise ImproperlyConfigured(f"{name} must be at least {minimum}.")
+    return parsed
+
+
 def database_config():
     url = os.getenv("DATABASE_URL", "").strip()
     if url:

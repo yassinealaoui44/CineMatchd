@@ -7,7 +7,7 @@ import pandas as pd
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from library.models import UserMovie
@@ -83,6 +83,7 @@ class LetterboxdImportTests(TestCase):
         form.close_uploads()
 
     @patch("imports.views.run_letterboxd_import")
+    @override_settings(IMPORT_RATE_LIMIT=10)
     def test_invalid_uploads_never_start_import_or_complete_onboarding(self, run_import):
         self.client.force_login(self.user)
         cases = [({}, "Choose the ZIP file downloaded from Letterboxd.")]
@@ -174,3 +175,38 @@ class LetterboxdImportTests(TestCase):
         self.assertEqual(interaction.pk, original_pk)
         self.assertEqual(str(interaction.rating), "5.0")
         self.assertEqual(ImportJob.objects.filter(user=self.user, status=ImportJob.Status.COMPLETED).count(), 2)
+
+    @patch("imports.views.run_letterboxd_import")
+    @patch("src.catalog.tmdb.TMDBClient")
+    @patch("src.artifacts.storage.R2ArtifactStore.publish")
+    @override_settings(IMPORT_RATE_LIMIT=3, IMPORT_RATE_WINDOW_SECONDS=900)
+    def test_repeated_import_is_rejected_before_any_processing_or_mutation(
+        self,
+        publish_snapshot,
+        tmdb_client,
+        run_import,
+    ):
+        run_import.return_value = SimpleNamespace(job=SimpleNamespace(total_processed=1))
+        self.client.force_login(self.user)
+        url = reverse("imports:index")
+
+        for _ in range(3):
+            response = self.client.post(url, valid_uploads())
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response.url, reverse("core:home"))
+
+        baseline = {
+            "movies": Movie.objects.count(),
+            "interactions": UserMovie.objects.count(),
+            "jobs": ImportJob.objects.count(),
+        }
+        response = self.client.post(url, valid_uploads())
+
+        self.assertEqual(response.status_code, 429)
+        self.assertContains(response, "Too many import attempts", status_code=429)
+        self.assertEqual(run_import.call_count, 3)
+        tmdb_client.assert_not_called()
+        publish_snapshot.assert_not_called()
+        self.assertEqual(Movie.objects.count(), baseline["movies"])
+        self.assertEqual(UserMovie.objects.count(), baseline["interactions"])
+        self.assertEqual(ImportJob.objects.count(), baseline["jobs"])

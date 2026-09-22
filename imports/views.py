@@ -1,6 +1,9 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
+
+from core.security import consume_rate_limit, rate_limit_response
 
 from .access import user_has_completed_import
 from .forms import LetterboxdImportForm
@@ -11,6 +14,22 @@ from .zip_upload import MAX_ZIP_BYTES
 
 @login_required
 def index(request):
+    if request.method == "POST":
+        decision = consume_rate_limit(
+            scope="letterboxd-import-user",
+            identity=str(request.user.pk),
+            limit=settings.IMPORT_RATE_LIMIT,
+            window_seconds=settings.IMPORT_RATE_WINDOW_SECONDS,
+        )
+        if not decision.allowed:
+            return rate_limit_response(
+                request,
+                endpoint="import",
+                message="Too many import attempts. Please wait a few minutes before trying again.",
+                retry_after=decision.retry_after,
+                reason="user_window",
+            )
+
     form = (
         LetterboxdImportForm(request.POST, request.FILES)
         if request.method == "POST"

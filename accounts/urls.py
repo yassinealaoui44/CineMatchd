@@ -10,10 +10,7 @@ app_name = "accounts"
 urlpatterns = [
     path(
         "login/",
-        auth_views.LoginView.as_view(
-            template_name="accounts/login.html",
-            redirect_authenticated_user=True,
-        ),
+        views.AbuseProtectedLoginView.as_view(),
         name="login",
     ),
     path(

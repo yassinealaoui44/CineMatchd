@@ -12,6 +12,7 @@ os.environ["CINEMATCHD_LOAD_DOTENV"] = "False"
 os.environ["DEBUG"] = "True"
 os.environ["ARTIFACT_STORAGE_BACKEND"] = "local"
 os.environ["SECURE_SSL_REDIRECT"] = "False"
+os.environ["TURNSTILE_ENABLED"] = "False"
 
 from .settings import *  # noqa: F403,E402
 

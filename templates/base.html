@@ -9,6 +9,7 @@
     <title>{% block title %}CineMatchd{% endblock %}</title>
     <link rel="icon" href="{% static 'images/cinematchd-mark.svg' %}" type="image/svg+xml">
     <link rel="stylesheet" href="{% static 'css/cinematchd.css' %}">
+    {% block extra_head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
     <a class="skip-link" href="#main-content">Skip to content</a>

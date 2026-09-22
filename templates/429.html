@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Please wait · CineMatchd{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+
+{% block content %}
+<div class="auth-shell">
+    <section class="auth-card panel" role="alert" aria-labelledby="rate-limit-title">
+        <p class="eyebrow">A short pause</p>
+        <h1 id="rate-limit-title">Please try again soon.</h1>
+        <p class="auth-card__intro">{{ rate_limit_message }}</p>
+        <a class="button button--primary button--full" href="{% url 'core:home' %}">Return home</a>
+    </section>
+</div>
+{% endblock %}

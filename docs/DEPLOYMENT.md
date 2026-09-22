@@ -304,6 +304,7 @@ and TMDB credentials private):
 DEBUG=True
 ARTIFACT_STORAGE_BACKEND=local
 TRUST_PROXY_HEADERS=False
+TURNSTILE_ENABLED=False
 ```
 
 Leave `DATABASE_URL` unset/empty to use `DB_NAME`, `DB_USER`, `DB_PASSWORD`,
@@ -336,7 +337,69 @@ V1 does not send email; configure SMTP before adding an email/password-reset flo
 HSTS subdomains and preload remain disabled until you control and audit the actual
 domain and all its subdomains. They are not silenced. HSTS itself, HTTPS redirect,
 and secure cookies are enabled with DEBUG=False. Proxy trust must only be enabled
-behind Render's controlled reverse proxy. See [Django's proxy-header guidance](https://docs.djangoproject.com/en/6.0/ref/settings/#secure-proxy-ssl-header).
+behind the deployment platform's controlled reverse proxy. Railway documents
+`X-Real-IP` as its client-address header; CineMatchd never uses client-supplied
+`X-Forwarded-For` for abuse limits. See [Railway's public-networking header specification](https://docs.railway.com/networking/public-networking/specs-and-limits)
+and [Django's proxy-header guidance](https://docs.djangoproject.com/en/6.0/ref/settings/#secure-proxy-ssl-header).
+
+## Authentication and import abuse protection
+
+Production registration requires Cloudflare Turnstile and server-side Siteverify
+validation. Configure a widget restricted to the production hostname, then set:
+
+```dotenv
+TURNSTILE_ENABLED=True
+TURNSTILE_SITE_KEY=<public-widget-site-key>
+TURNSTILE_SECRET_KEY=<private-siteverify-secret>
+```
+
+The application refuses to start with Turnstile enabled and either key missing.
+Local development and tests set `TURNSTILE_ENABLED=False`. The secret is sent only
+from Django to Siteverify; it must never appear in templates, logs, or commits.
+Siteverify has a three-second timeout and registration fails closed on upstream
+errors. Tokens are also checked for the `register` action and request hostname.
+
+Rate limits use the `core_ratelimitbucket` PostgreSQL table created by migration.
+Atomic database updates make counters shared across Gunicorn workers/replicas and
+durable across Railway restarts without adding Redis. The tradeoff is one or two
+small database writes per protected POST and fixed-window boundary bursts. The
+defaults are:
+
+- registration: 5 attempts per IP per 10 minutes, plus 20 per IP per hour;
+- login: 10 failed attempts per IP per 10 minutes and 5 per username/IP pair;
+- import: 3 attempts per authenticated user per 15 minutes.
+
+Successful login reservations are removed; failed login reservations expire with
+the window. All 429 responses include `Retry-After`. Security logs contain the
+endpoint, event, status, reason category, authenticated user ID when available,
+and a keyed digest of the client address—not raw IPs or submitted form data.
+
+Registration also has a screen-reader-hidden honeypot. It is supplemental; CSRF,
+database-backed rate limits, and Turnstile remain the primary controls. Rate and
+bot checks run before user creation, password hashing, ZIP parsing, TMDB calls,
+catalog mutation, R2 publication, or ImportJob creation.
+
+Optional rate values are listed in `.env.example`. Apply migrations during deploy
+before serving traffic. To inspect suspected synthetic accounts without changing
+production data:
+
+```text
+python manage.py inspect_suspicious_users --prefix ratelimit_
+python manage.py inspect_suspicious_users --prefix ratelimit_ --delete --dry-run
+```
+
+Only after reviewing the output should an operator deliberately omit `--dry-run`
+while retaining `--delete`. Deletion uses Django ORM cascades and is never run by
+startup or deployment code.
+
+The current single-worker/single-thread Gunicorn configuration serializes PBKDF2
+password hashing and long imports. A local pre-protection burst of 50 independent
+valid signups took 94.585 seconds and created 50 users. This makes 30–38 second
+request durations consistent with requests queueing behind prior signup hashes or
+an import; it does not point to Neon compromise or justify raising the timeout.
+With protection enabled, the same 50-request burst took 6.464 seconds: 5 requests
+were processed and created users, while 45 returned 429 before form validation,
+password hashing, or user creation.
 
 Render Free provides 512 MB RAM and limited CPU
 ([compute plans](https://render.com/docs/compute-plans)). The 5,653-row real catalog

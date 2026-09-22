@@ -2,7 +2,7 @@
 set -o errexit
 set -o nounset
 set -o pipefail
-: "${PORT:?Render must supply PORT}"
+: "${PORT:?The deployment platform must supply PORT}"
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1

@@ -1,4 +1,6 @@
 from dataclasses import dataclass
+import logging
+from numbers import Integral
 
 import pandas as pd
 
@@ -11,7 +13,26 @@ from src.artifacts.store import (
 )
 from src.catalog.expansion import (
     append_movie_to_catalog,
+    NoKnownMetadataFeatures,
 )
+
+
+logger = logging.getLogger(__name__)
+
+
+def _log_expansion_failure(movie, movies, metadata, contextual, *, unresolved):
+    # Never interpolate arbitrary TMDB values, exception text, or user history.
+    tmdb_id = movie.get("tmdb_id")
+    if not isinstance(tmdb_id, Integral):
+        tmdb_id = None
+    logger.log(
+        logging.WARNING if unresolved else logging.ERROR,
+        "Catalog expansion %s stage=append_movie_to_catalog tmdb_id=%s "
+        "catalog_index=unallocated candidate_catalog_index=%s "
+        "catalog_size=%s metadata_shape=%s contextual_shape=%s",
+        "unresolved" if unresolved else "failed", tmdb_id, len(movies),
+        len(movies), metadata.shape, contextual.shape, exc_info=True,
+    )
 
 
 # User-specific fields that may come from
@@ -253,8 +274,8 @@ def resolve_unmatched_movies(
 
         if catalog_index is None:
 
-            expansion = (
-                append_movie_to_catalog(
+            try:
+                expansion = append_movie_to_catalog(
                     movies=working_movies,
                     metadata_matrix=
                         working_metadata,
@@ -266,7 +287,24 @@ def resolve_unmatched_movies(
                         artifacts.feature_names,
                     movie=movie,
                 )
-            )
+            except NoKnownMetadataFeatures:
+                # A valid TMDB record can contain only out-of-vocabulary
+                # people and no genres/keywords. Keep the existing unresolved
+                # import semantics; never refit or append an unusable zero row.
+                _log_expansion_failure(
+                    movie, working_movies, working_metadata, working_contextual,
+                    unresolved=True,
+                )
+                unresolved = row.to_dict()
+                unresolved["unresolved_reason"] = "no_known_metadata_features"
+                unresolved_rows.append(unresolved)
+                continue
+            except Exception:
+                _log_expansion_failure(
+                    movie, working_movies, working_metadata, working_contextual,
+                    unresolved=False,
+                )
+                raise
 
             working_movies = (
                 expansion.movies

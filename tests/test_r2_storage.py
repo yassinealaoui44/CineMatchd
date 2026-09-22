@@ -253,3 +253,90 @@ def test_database_failure_after_r2_publication_is_detected_and_recoverable(r2, s
             call_command("bootstrap_production")
         call_command("bootstrap_production", recover_append_only=True)
         assert Movie.objects.count() == 15
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("fatal", [False, True])
+def test_zip_expansion_unrepresented_metadata_and_atomic_failure(
+    r2, small_artifacts, monkeypatch, tmp_path, fatal,
+):
+    from unittest.mock import Mock
+    from django.contrib.auth import get_user_model
+    from imports.forms import LetterboxdImportForm
+    from imports.models import ImportJob
+    from imports.services import run_letterboxd_import, ImportProcessingError
+    from imports.tests import export_zip
+    from library.models import UserMovie
+    from movies.catalog import append_missing_movies, validate_database_catalog
+    from movies.models import Movie
+    from src.artifacts.movies import build_user_movies
+    from src.engine.recommender import recommend_for_user
+
+    initial_id = r2.publish(small_artifacts, expected_snapshot_id=None)
+    monkeypatch.setenv("ARTIFACT_STORAGE_BACKEND", "r2")
+    append_missing_movies(small_artifacts)
+    user = get_user_model().objects.create_user(username="expansion-regression")
+    saved = UserMovie.objects.create(user=user, movie=Movie.objects.get(catalog_index=0), rating=4)
+    new_movie = {"tmdb_id": 901, "title": "Represented Film", "year": 2024,
+                 "genres": ["Drama"], "keywords": [], "directors": [], "cast": []}
+    bad_movie = dict(new_movie, tmdb_id=None if fatal else 900, title="Unrepresented Film",
+                     genres=[], directors=["Unrepresented Director"], cast=["Unrepresented Actor"])
+    tmdb = Mock()
+    tmdb.resolve_and_fetch.side_effect = lambda title, year: (
+        new_movie if title == "Represented Film" else bad_movie
+    )
+
+    def run_zip():
+        form = LetterboxdImportForm(data={}, files={"letterboxd_zip": export_zip([
+            ("ratings.csv", b"Name,Year,Rating\nFilm 0,2000,5\n"),
+            ("watched.csv", b"Name,Year\nFilm 0,2000\n"),
+            ("watchlist.csv", b"Name,Year\nRepresented Film,2024\nUnrepresented Film,2024\n"),
+        ])})
+        assert form.is_valid()
+        try:
+            return run_letterboxd_import(user, form.uploads_by_filename())
+        finally:
+            form.close_uploads()
+
+    with patch("src.artifacts.storage.get_r2_store", return_value=r2), \
+         patch("src.catalog.tmdb.TMDBClient", return_value=tmdb):
+        if fatal:
+            # One valid append has already happened in memory before the fatal one.
+            # Neither publication nor any catalog/user database writes may survive.
+            with pytest.raises(ImportProcessingError):
+                run_zip()
+            assert r2.current()[0] == initial_id
+            assert Movie.objects.count() == 14 and UserMovie.objects.count() == 1
+            saved.refresh_from_db()
+            assert saved.rating == 4
+            assert ImportJob.objects.get().status == ImportJob.Status.FAILED
+            validate_database_catalog(r2.load())
+            return
+
+        result = run_zip()
+        assert result.job.status == ImportJob.Status.COMPLETED
+        assert result.expanded_count == result.unresolved_count == 1
+        assert Movie.objects.count() == 15 and UserMovie.objects.count() == 2
+        assert not Movie.objects.filter(tmdb_id=900).exists()
+        assert Movie.objects.get(tmdb_id=901).catalog_index == 14
+        published = r2.current()[0]
+        repeated = run_zip()
+        assert repeated.expanded_count == 0 and repeated.unresolved_count == 1
+        assert r2.current()[0] == published
+        assert Movie.objects.count() == 15 and UserMovie.objects.count() == 2
+
+    restarted = R2ArtifactStore(r2.client, "test-bucket", tmp_path)
+    try:
+        after = restarted.load()
+        validate_database_catalog(after)
+        assert after.metadata_matrix.shape == after.contextual_matrix.shape == (15, 4)
+        assert after.movies.catalog_index.tolist() == list(range(15))
+        assert (after.metadata_matrix[:14] != small_artifacts.metadata_matrix).nnz == 0
+        assert (after.contextual_matrix[:14] != small_artifacts.contextual_matrix).nnz == 0
+        movies = build_user_movies(after.movies, pd.DataFrame(columns=[
+            "catalog_index", "watched", "in_watchlist", "has_rating", "rating",
+        ]))
+        recommendations = recommend_for_user(movies, after.metadata_matrix, after.metadata_matrix[14], n=15)
+        assert 14 in recommendations.catalog_index.tolist()
+    finally:
+        restarted._directory.cleanup()

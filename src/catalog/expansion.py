@@ -7,6 +7,10 @@ from scipy.sparse import csr_matrix, vstack
 from src.features.metadata import vectorize_movie
 
 
+class NoKnownMetadataFeatures(ValueError):
+    """A resolved movie cannot be represented in the fixed feature space."""
+
+
 @dataclass
 class ExpansionResult:
     """
@@ -205,7 +209,7 @@ def append_movie_to_catalog(
     )
 
     if metadata_vector.nnz == 0:
-        raise ValueError(
+        raise NoKnownMetadataFeatures(
             "New movie contains no metadata features "
             "known by the current TF-IDF vocabulary."
         )

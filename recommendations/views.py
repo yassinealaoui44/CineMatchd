@@ -1,5 +1,6 @@
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
+from django.views.decorators.cache import never_cache
 
 from imports.access import completed_import_required
 from movies.models import Movie
@@ -7,6 +8,7 @@ from movies.models import Movie
 from .services import get_more_like_this, get_top_recommendations, search_catalog
 
 
+@never_cache
 @completed_import_required
 def top_ten(request):
     recommendations = []
@@ -29,6 +31,7 @@ def top_ten(request):
     )
 
 
+@never_cache
 @completed_import_required
 def more_like_this(request):
     query = request.GET.get("q", "").strip()
@@ -61,6 +64,7 @@ def more_like_this(request):
     )
 
 
+@never_cache
 @completed_import_required
 def movie_autocomplete(request):
     query = request.GET.get("q", "")
@@ -71,6 +75,7 @@ def movie_autocomplete(request):
                 {
                     "id": movie.pk,
                     "catalog_index": movie.catalog_index,
+                    "tmdb_id": movie.tmdb_id,
                     "title": movie.title,
                     "year": movie.year,
                     "poster_url": movie.get_poster_url(size="w92"),

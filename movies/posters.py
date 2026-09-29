@@ -2,11 +2,19 @@ from dataclasses import dataclass
 import unicodedata
 
 from django.db import transaction
+from django.db.models.functions import Lower, Trim
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
 from .models import Movie
 from .presentation import normalized_poster_path
+
+
+def missing_poster_movies():
+    """Select absent metadata in SQL, including legacy serialized null values."""
+    return Movie.objects.alias(
+        _poster_value=Lower(Trim("poster_path")),
+    ).filter(_poster_value__in=("", "none", "null", "nan"))
 
 
 @dataclass(frozen=True)
@@ -67,7 +75,7 @@ def repair_movie_poster(movie, *, tmdb_client=None, dry_run=False):
         resolved_tmdb_id = movie.tmdb_id
         if resolved_tmdb_id is None:
             match = select_reliable_tmdb_match(
-                tmdb_client.search_movie(movie.title, year=movie.year),
+                tmdb_client.search_movie(_normalized_title(movie.title), year=movie.year),
                 title=movie.title,
                 year=movie.year,
             )

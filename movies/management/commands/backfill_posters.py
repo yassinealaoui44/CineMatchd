@@ -4,7 +4,7 @@ import time
 from django.core.management.base import BaseCommand, CommandError
 
 from movies.models import Movie
-from movies.posters import repair_movie_poster
+from movies.posters import missing_poster_movies, repair_movie_poster
 from movies.presentation import normalized_poster_path
 from src.catalog.tmdb import TMDBClient
 
@@ -15,7 +15,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--dry-run", action="store_true", help="Query TMDB and preview repairs without saving anything.")
         parser.add_argument("--limit", type=int, help="Inspect at most N incomplete movies (complete rows do not use the limit).")
-        parser.add_argument("--only-missing", action="store_true", help="Omit already-complete rows from progress output; they are never refetched.")
+        parser.add_argument("--only-missing", action="store_true", help="Compatibility flag: missing-only selection is now the default.")
+        parser.add_argument("--include-invalid", action="store_true", help="Also inspect malformed nonempty paths; scans the metadata projection of the selected catalog.")
         parser.add_argument("--catalog-index", type=int, help="Inspect one catalog row.")
         parser.add_argument("--tmdb-id", type=int, help="Inspect the row with this existing TMDB ID.")
         parser.add_argument("--delay", type=float, default=0.25, help="Seconds between incomplete movies (default: 0.25). TMDB retry/backoff still applies.")
@@ -32,11 +33,14 @@ class Command(BaseCommand):
         if not math.isfinite(delay) or delay < 0:
             raise CommandError("--delay must be a finite nonnegative number.")
 
-        movies = Movie.objects.order_by("catalog_index")
+        movies = Movie.objects.all() if options["include_invalid"] else missing_poster_movies()
+        movies = movies.order_by("catalog_index")
         for field in ("catalog_index", "tmdb_id"):
             if options[field] is not None:
                 movies = movies.filter(**{field: options[field]})
-        # Materialize only the small metadata projection, avoiding a long-lived
+        if limit is not None and not options["include_invalid"]:
+            movies = movies[:limit]
+        # Materialize only missing rows' small metadata projection, avoiding a long-lived
         # database cursor/transaction while waiting for external API requests.
         movies = list(movies.only("catalog_index", "title", "year", "tmdb_id", "poster_path"))
         scanned = complete = attempted = recovered = by_id = resolved = unresolved = errors = 0
@@ -85,6 +89,7 @@ class Command(BaseCommand):
         self.stdout.write("\n=== POSTER BACKFILL RESULT ===")
         for label, value in (
             ("Scanned", scanned), ("Already complete", complete),
+            ("Attempted", attempted),
             ("Posters proposed" if dry_run else "Posters repaired", recovered),
             ("Posters proposed from tmdb_id" if dry_run else "Poster repaired from tmdb_id", by_id),
             ("TMDB IDs proposed" if dry_run else "TMDB IDs resolved", resolved),

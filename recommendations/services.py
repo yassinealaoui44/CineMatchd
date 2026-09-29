@@ -6,7 +6,6 @@ from django.db.models.functions import Length
 
 from library.models import UserMovie
 from movies.models import Movie
-from movies.presentation import movie_poster_url
 
 
 @dataclass(frozen=True)
@@ -114,6 +113,7 @@ def normalize_display_match_scores(raw_scores, *, minimum=80, maximum=95):
 
 
 def _recommendation_items(results, score_column):
+    """Keep engine order/scores; hydrate current display data in one DB query."""
     result_rows = list(results.iterrows())
     raw_scores = [_optional_score(result.get(score_column)) for _, result in result_rows]
     display_scores = normalize_display_match_scores(raw_scores)
@@ -138,7 +138,7 @@ def _recommendation_items(results, score_column):
         title = ""
         if result_title is not None and not pd.isna(result_title):
             title = str(result_title).strip()
-        if not title and catalog_movie:
+        if catalog_movie:
             title = catalog_movie.title
 
         items.append(
@@ -146,10 +146,7 @@ def _recommendation_items(results, score_column):
                 rank=rank,
                 catalog_index=catalog_index,
                 title=title or "Untitled movie",
-                year=_optional_year(
-                    result.get("year"),
-                    catalog_movie.year if catalog_movie else None,
-                ),
+                year=catalog_movie.year if catalog_movie else _optional_year(result.get("year")),
                 genres=_as_list(result.get("genres")),
                 directors=_as_list(result.get("directors")),
                 raw_score=raw_score,
@@ -217,6 +214,7 @@ def get_more_like_this(user, seed_movie, n=10):
 
 
 def search_catalog(query, limit=10):
+    """Autocomplete reads current Movie rows only; never load artifacts or TMDB."""
     query = " ".join(str(query or "").split())[:300]
     if len(query) < 2:
         return Movie.objects.none()
@@ -224,6 +222,7 @@ def search_catalog(query, limit=10):
     limit = min(max(int(limit), 1), 10)
     return (
         Movie.objects.filter(title__icontains=query)
+        .only("catalog_index", "tmdb_id", "title", "year", "poster_path", "genres")
         .annotate(
             match_priority=Case(
                 When(title__iexact=query, then=Value(0)),

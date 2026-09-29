@@ -126,7 +126,8 @@ def test_filters_and_limit_do_not_refetch_complete_rows(missing_movie, tmdb):
     Movie.objects.create(catalog_index=0, title="Ready", poster_path="/ready.jpg")
     Movie.objects.create(catalog_index=9, tmdb_id=101, title="Other")
     output, _ = run_backfill(tmdb, limit=1, only_missing=True)
-    assert "Already complete: 1" in output
+    assert "Already complete: 0" in output
+    assert "Scanned: 1" in output
     assert "already complete" not in output
     tmdb.get_movie_metadata.assert_called_once_with(100)
     assert Movie.objects.get(catalog_index=9).poster_path == ""

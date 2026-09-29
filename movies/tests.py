@@ -92,7 +92,7 @@ class PosterRepairTests(TestCase):
         result = repair_movie_poster(movie, tmdb_client=client)
 
         movie.refresh_from_db()
-        client.search_movie.assert_called_once_with("The Father", year=2020)
+        client.search_movie.assert_called_once_with("the father", year=2020)
         client.get_movie_metadata.assert_called_once_with(600354)
         self.assertTrue(result.poster_recovered)
         self.assertTrue(result.tmdb_id_resolved)

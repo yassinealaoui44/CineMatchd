@@ -223,6 +223,143 @@ still hold the expanded snapshot and Neon its Movie/UserMovie records.
 
 ## Storage and consistency contract
 
+### Poster source of truth and staged repair
+
+PostgreSQL `Movie.poster_path` supplies posters for all three presentation routes.
+Ranking continues to use the unchanged artifact matrices. Deploying code or
+running `sync_catalog` does not enrich existing blank posters: sync only appends
+missing catalog rows, preserving database enrichment.
+
+Trace (verified from the latest development base, `fix/auth-abuse-protection`):
+
+- `/recommendations/movie-search/` -> `movie_autocomplete` -> `search_catalog`
+  -> `Movie.objects.filter(title__icontains=...)` -> `Movie.get_poster_url(w92)`
+  -> JSON `poster_url` -> `static/js/cinematchd.js` `posterElement`
+  -> `image.src = movie.poster_url || placeholderUrl`.
+- `/recommendations/top-10/` -> `get_top_recommendations` -> metadata ranking
+  -> `_recommendation_items` -> one `Movie` query keyed by `catalog_index`
+  -> current database poster at `w185` -> `recommendation_list.html` image `src`.
+- `/recommendations/more-like-this/` -> `get_more_like_this` -> contextual
+  ranking (same 80/20 weights) -> the same database hydration and template.
+  The selected seed is also fetched directly from `Movie`.
+
+`movies.presentation.movie_poster_url` remains the sole URL constructor; the
+model property retains `w342`. Empty/invalid paths return an empty URL and the
+UI uses its existing placeholder, including the image-error fallback. Search
+selects only the small display-field projection. Responses have `no-store`
+headers so a later request observes persisted repairs rather than a cached
+response. The browser must request search again (retype or refresh).
+
+Earlier code already read database posters, including on `main`; stale artifact
+poster values did not override them. Missing database metadata therefore needs
+an explicit repair, not another URL helper change. The isolated tests deliberately
+leave stale artifact posters untouched while changing and repairing database
+posters. This diagnosis does not establish which commit is deployed or whether
+a production backfill previously ran; inspect the deployed environment below.
+
+The centralized `repair_movie_poster` reuses a valid stored poster; otherwise it
+fetches details by existing TMDB ID. Only absent IDs trigger normalized title/year
+search, requiring one exact match. It verifies the returned ID and rejects ties
+and IDs already assigned to another catalog row. It saves only `tmdb_id`,
+`poster_path` and `updated_at`, with a concurrency guard. It never loads or writes
+ML artifacts. Unknown identities, API failures and genuinely absent posters stay
+unresolved, and processing continues. Rendering never retries them; a later
+explicit backfill can retry after upstream metadata or connectivity changes.
+No new schema or recurring repair job is required.
+
+`backfill_posters` now filters absent posters in SQL before applying `--limit`,
+including blank/space-only paths and legacy `None`, `null`, `nan` strings.
+`--only-missing` remains accepted for compatibility. To investigate malformed
+nonempty paths, explicitly use `--include-invalid` (which scans the selected
+metadata projection). Repaired rows disappear from subsequent default runs.
+The command reports scanned/attempted/repaired/from-ID/resolved-ID/unresolved/error
+counts; dry runs fetch real TMDB metadata without writing database fields.
+
+Dynamic expansion already carries TMDB's `tmdb_id` and `poster_path` through the
+new artifact row into `append_missing_movies` and PostgreSQL before import
+completion. A real ZIP-import regression verifies its first search has the poster
+without backfill. `sync_catalog` validates existing identities and only inserts
+the missing suffix; it cannot overwrite a repaired poster or enriched TMDB ID
+with empty artifact values.
+
+Run the following **in the deployed application environment configured for the
+intended Neon database**, after this code is available. Do not put credentials
+in command text. Coding verification uses isolated databases; the operator runs
+the production repair deliberately. Neither inspection command contacts TMDB or
+loads R2 artifacts.
+
+```text
+# A. Read-only totals, missing count, and first 20 missing movies.
+# Each row contains catalog_index, title, year, tmdb_id and poster_path.
+python manage.py inspect_posters
+
+# Read-only diagnosis of the two examples, even if already repaired.
+python manage.py inspect_posters --catalog-index 167
+python manage.py inspect_posters --catalog-index 235
+
+# B. Preview Fellowship only (TMDB reads, no database writes).
+python manage.py backfill_posters --catalog-index 167 --dry-run
+
+# C. Repair Fellowship only.
+python manage.py backfill_posters --catalog-index 167
+
+# D. Verify the persisted PostgreSQL value.
+python manage.py inspect_posters --catalog-index 167
+```
+
+E. Refresh More Like This, type `Lord of the Rings`, inspect the real
+`/recommendations/movie-search/?q=Lord%20of%20the%20Rings` response and confirm
+Fellowship's URL ends with the stored path. Confirm the visible image loads.
+Top 10 and More Like This show that same stored path at `w185` whenever the movie
+is returned by ranking. Do not change ranking to force a production example.
+
+```text
+# F. Preview the first 20 still-missing movies.
+python manage.py backfill_posters --limit 20 --dry-run
+
+# G. Repair the full missing set, with the default inter-movie delay/backoff.
+python manage.py backfill_posters
+
+# H. Count remaining missing metadata and inspect both examples again.
+python manage.py inspect_posters
+python manage.py inspect_posters --catalog-index 167 235
+```
+
+None of these poster commands reorder/allocate `catalog_index`, duplicate movies,
+refit TF-IDF, publish R2 snapshots or change scores. Legitimate placeholders can
+remain for missing TMDB artwork, ambiguous or unavailable identities, API errors,
+malformed stored paths awaiting explicit repair, or browser/CDN image failures.
+
+Verification on 2026-09-29:
+
+- Base: `origin/fix/auth-abuse-protection` at `39741b8`, after fetching origin.
+  It includes ZIP import, optimized import, prior posters, expansion and abuse
+  protection. Work is isolated on `fix/poster-source-of-truth`; main's existing
+  uncommitted changes are preserved.
+- Focused tests on a disposable localhost PostgreSQL 18 cluster: **78 passed,
+  3 subtests passed**. Tests exercise real endpoints, adapters, ranking and
+  templates, with controlled artifact/TMDB inputs. The additional title/year
+  precedence assertion also passes on PostgreSQL. Database titles/years now
+  take precedence after ranking, as posters already did.
+- Full suite using isolated default test settings: **227 passed, 7 subtests
+  passed**. `manage.py check`, `makemigrations --check --dry-run`, JavaScript
+  syntax and `git diff --check` pass. No migration or JavaScript change is needed.
+- Ten populated autocomplete requests on localhost PostgreSQL: **0 TMDB calls**,
+  one movie query per request, median **14.40 ms**, maximum **169.35 ms** in the
+  final run alongside the full test suite. This measures Django's authenticated
+  test client and a small fixture, not production load. The no-JavaScript search
+  also uses one movie query, including the genres displayed by its template.
+- Headless Chrome 139 verified actual CDN image loading after live TMDB backfill
+  on a separate local PostgreSQL database, using synthetic ranking features at
+  the real diagnostic indexes 167 and 235. Autocomplete, Top 10 and More Like This
+  all transition from placeholders to real posters. Browser image-error fallback
+  passes. Page loads make zero TMDB API calls. Order, scores, database identities,
+  catalog indexes, and stale artifact poster values remain unchanged.
+- Live existing-client details returned Fellowship (120):
+  `/6oom5QYQ2yQTMJIbnvbkBL9cHo6.jpg`, and Two Towers (121):
+  `/5VTN0pR8gcqV3EPUHHfMGnJYN9L.jpg`. No token is logged. No production database
+  was inspected or mutated and no R2 bundle was changed.
+
 Local development retains the original `data/processed/` artifacts and filesystem
 `catalog_snapshots/CURRENT`. Windows' existing `Data/Processed` casing works locally.
 The public loader caches one set keyed by local CURRENT and file modification
